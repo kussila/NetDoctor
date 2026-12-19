@@ -247,14 +247,38 @@ pub async fn trace_hop(meta: &Meta, ttl: u8) -> Round {
 mod tests {
     use super::*;
     use hickory_proto::rr::{RData, Record, rdata::A};
+
     #[tokio::test]
     async fn loopback_tcp() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let result = tcp(addr, "test", 1000).await;
-        assert_eq!(result.outcome, Outcome::Ok);
-        drop(listener);
-        assert_eq!(tcp(addr, "test", 500).await.outcome, Outcome::Failed);
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = socket.local_addr().unwrap();
+
+        // Reserve the port without listening. Windows may retry past the deadline.
+        let closed = tcp(addr, "test", 500).await;
+        assert!(
+            matches!(closed.outcome, Outcome::Failed | Outcome::Timeout),
+            "{closed:?}"
+        );
+        assert!(closed.ms.is_none());
+
+        let _listener = socket.listen(1).unwrap();
+        let open = tcp(addr, "test", 1000).await;
+        assert_eq!(open.outcome, Outcome::Ok, "{open:?}");
+        assert!(open.ms.is_some());
+    }
+
+    #[tokio::test]
+    async fn tcp_error_and_timeout_are_distinct() {
+        let refused = std::future::ready(Err("Connexion impossible"));
+        let failed = timed(Method::Tcp4, "test", 500, refused).await;
+        assert_eq!(failed.outcome, Outcome::Failed);
+        assert!(failed.ms.is_none());
+
+        let pending = std::future::pending();
+        let timeout = timed(Method::Tcp4, "test", 10, pending).await;
+        assert_eq!(timeout.outcome, Outcome::Timeout);
+        assert!(timeout.ms.is_none());
     }
 
     #[tokio::test]
