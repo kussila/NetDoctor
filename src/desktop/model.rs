@@ -2,13 +2,15 @@
 
 use anyhow::{Result, ensure};
 use netdoctor::{
-    analysis::analyze,
+    analysis::{Analysis, analyze},
     demo,
     engine::{self, Job, Status},
+    language::Language,
+    localized,
     model::*,
     platform,
     report::{self, Format},
-    summary::{Summary, span},
+    summary::{Summary, span_in},
 };
 use std::{
     collections::VecDeque,
@@ -53,46 +55,37 @@ pub enum Action {
     Next,
     Back,
     CloseNote,
+    SetLanguage(Language),
 }
 
 pub struct Row {
     pub id: i64,
-    pub name: &'static str,
-    pub time: String,
+    pub mode: String,
+    local_time: Option<chrono::DateTime<chrono::Utc>>,
+    utc: bool,
     pub interface: String,
     pub count: i64,
     pub partial: bool,
 }
 
-pub fn title(mode: &str) -> &'static str {
-    match mode {
-        "check" => "Diagnostic rapide",
-        "check --full" => "Diagnostic approfondi",
-        "check --local" => "Test de la box",
-        "monitor" => "Surveillance",
-        "dns" => "Comparaison DNS",
-        "ping" => "Temps de réponse",
-        "trace" => "Trajet réseau",
-        "demo" => "Exemple fictif",
-        _ => "Test de connexion",
-    }
-}
-
 impl Row {
+    pub fn time(&self, lang: Language) -> String {
+        let Some(time) = self.local_time else {
+            return String::new();
+        };
+        let fmt = lang.text("%d/%m/%Y   %H:%M", "%Y-%m-%d   %H:%M");
+        let zone = if self.utc { " UTC" } else { "" };
+        format!("{}{zone}", time.format(fmt))
+    }
+
     pub fn new(id: i64, m: &Meta, state: &str, count: i64) -> Self {
-        let time = chrono::DateTime::from_timestamp_millis(
-            m.started_ms.saturating_add(i64::from(m.offset_s) * 1000),
-        )
-        .map(|t| t.format("%d/%m/%Y   %H:%M").to_string())
-        .unwrap_or_default();
         Self {
             id,
-            name: title(&m.mode),
-            time: if m.offset_s == 0 {
-                format!("{time} UTC")
-            } else {
-                time
-            },
+            mode: m.mode.clone(),
+            local_time: chrono::DateTime::from_timestamp_millis(
+                m.started_ms.saturating_add(i64::from(m.offset_s) * 1000),
+            ),
+            utc: m.offset_s == 0,
             interface: m.interface.clone(),
             count,
             partial: state != "terminée",
@@ -103,28 +96,66 @@ impl Row {
 #[derive(Debug)]
 pub struct Detail {
     pub id: i64,
+    pub partial: bool,
+    fr: DetailText,
+    en: DetailText,
+}
+
+#[derive(Debug)]
+pub struct DetailText {
     pub name: &'static str,
     pub when: String,
     pub overview: Summary,
     pub extra: String,
-    pub partial: bool,
 }
 
 impl Detail {
     pub fn new(s: &Session) -> Self {
         let a = analyze(s);
-        let overview = Summary::build(s, &a);
+        // Keep only the display text. Switching languages never reopens SQLite.
+        Self {
+            id: s.id,
+            partial: s.id != 0 && s.state != "terminée",
+            fr: DetailText::new(s, &a, Language::Fr),
+            en: DetailText::new(s, &a, Language::En),
+        }
+    }
+
+    pub fn text(&self, lang: Language) -> &DetailText {
+        match lang {
+            Language::Fr => &self.fr,
+            Language::En => &self.en,
+        }
+    }
+}
+
+impl DetailText {
+    fn new(s: &Session, a: &Analysis, lang: Language) -> Self {
+        let overview = Summary::in_language(s, a, lang);
         let failures = a
             .failed_checks()
-            .map(|g| format!("{} · {}", g.method.label(), g.target))
+            .map(|g| {
+                format!(
+                    "{} · {}",
+                    lang.label(g.method.label()),
+                    lang.label(&g.target)
+                )
+            })
             .collect::<Vec<_>>();
         let mut extra = if failures.len() > 3 {
-            format!(
+            localized!(
+                lang,
                 "{} tests en échec. Voir le tableau de la page 4 du rapport complet.",
+                "{} checks failed. See the table on page 4 of the full report.",
                 failures.len()
             )
         } else if !failures.is_empty() {
-            format!("Échecs répétés — {}", failures.join("   /   "))
+            localized!(
+                lang,
+                "Échecs répétés — {}",
+                "Repeated failures — {}",
+                failures.join("   /   ")
+            )
         } else if !overview.periods.is_empty() {
             let items = overview
                 .periods
@@ -132,7 +163,16 @@ impl Detail {
                 .take(3)
                 .map(|p| {
                     let t = netdoctor::summary::local_stamp(s, p.start, "%H:%M");
-                    format!("{} à {t}", if p.slow { "Lenteur" } else { "Interruption" })
+                    localized!(
+                        lang,
+                        "{} à {t}",
+                        "{} at {t}",
+                        if p.slow {
+                            lang.text("Lenteur", "Slowdown")
+                        } else {
+                            "Interruption"
+                        }
+                    )
                 })
                 .collect::<Vec<_>>();
             items.join("    /    ")
@@ -146,7 +186,7 @@ impl Detail {
                     stats.push(format!(
                         "{}   {}/{}",
                         if g.target == GATEWAY {
-                            "Box"
+                            lang.text("Box", "Router")
                         } else {
                             &g.target
                         },
@@ -156,21 +196,28 @@ impl Detail {
                 }
             }
             if stats.is_empty() {
-                format!("{} relevé(s) enregistré(s)", s.rounds.len())
+                localized!(
+                    lang,
+                    "{} relevé(s) enregistré(s)",
+                    "Readings saved — {}",
+                    s.rounds.len()
+                )
             } else {
                 stats.join("     /     ")
             }
         };
         if a.events.iter().any(|e| e.rounds == 0) {
-            extra.push_str("    /    Pause de mesure");
+            extra.push_str(lang.text("    /    Pause de mesure", "    /    Gap in readings"));
         }
         Self {
-            id: s.id,
-            name: title(&s.meta.mode),
-            when: format!("{}   ·   {}", span(s), s.meta.interface),
+            name: lang.test_name(&s.meta.mode),
+            when: format!(
+                "{}   ·   {}",
+                span_in(s, lang),
+                lang.label(&s.meta.interface)
+            ),
             overview,
             extra,
-            partial: s.id != 0 && s.state != "terminée",
         }
     }
 }
@@ -254,6 +301,7 @@ pub enum Event {
 }
 
 pub struct State {
+    pub language: Language,
     pub screen: Screen,
     pub back: Screen,
     pub rows: Vec<Row>,
@@ -272,6 +320,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            language: Language::default(),
             screen: Screen::Home,
             back: Screen::Home,
             rows: vec![],
@@ -305,6 +354,7 @@ impl State {
     }
 
     pub fn accept(&mut self, event: Event) {
+        let lang = self.language;
         match event {
             Event::History(rows, interface) => {
                 self.rows = rows;
@@ -333,10 +383,22 @@ impl State {
                         self.go(Screen::Detail);
                     } else {
                         self.go(Screen::Home);
-                        self.notify("Test arrêté avant le premier relevé complet.".into());
+                        self.notify(
+                            lang.text(
+                                "Test arrêté avant le premier relevé complet.",
+                                "Test stopped before the first complete reading.",
+                            )
+                            .into(),
+                        );
                     }
                 } else if detail.is_some() {
-                    self.notify("Test terminé. Le bilan est disponible dans Mes rapports.".into());
+                    self.notify(
+                        lang.text(
+                            "Test terminé. Le bilan est disponible dans Mes rapports.",
+                            "Test complete. See My reports for the results.",
+                        )
+                        .into(),
+                    );
                 }
             }
             Event::Failed(msg) => {
@@ -387,18 +449,22 @@ pub fn load(root: &Path, id: i64) -> Result<Session> {
     }
 }
 
-pub fn export(root: &Path, id: i64, summary: bool) -> Result<std::path::PathBuf> {
+pub fn export(root: &Path, id: i64, summary: bool, lang: Language) -> Result<std::path::PathBuf> {
     let s = load(root, id)?;
-    let kind = if summary { "Resume" } else { "Rapport" };
+    let kind = if summary {
+        lang.text("Resume", "Summary")
+    } else {
+        lang.text("Rapport", "Report")
+    };
     let mark = if id == 0 {
-        "Exemple".to_owned()
+        lang.text("Exemple", "Example").to_owned()
     } else {
         format!("Test-{id}")
     };
     let path = root
         .join("exports")
         .join(format!("NetDoctor-{mark}-{kind}-{}.pdf", now()));
-    report::export(
+    report::export_in(
         &s,
         if summary {
             Format::Summary
@@ -407,6 +473,7 @@ pub fn export(root: &Path, id: i64, summary: bool) -> Result<std::path::PathBuf>
         },
         &path,
         false,
+        lang,
     )?;
     Ok(path)
 }

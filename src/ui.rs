@@ -1,9 +1,6 @@
 use super::{Action, App, Export, monitor_duration};
 use anyhow::{Context, Result};
-use netdoctor::{
-    analysis::{analyze, value},
-    model::*,
-};
+use netdoctor::{analysis::analyze_in, language::Language, localized, model::*};
 use std::io::{self, Write};
 
 pub fn heading(color: bool, title: &str) {
@@ -14,56 +11,82 @@ pub fn heading(color: bool, title: &str) {
     }
 }
 
-pub fn summary(s: &Session, color: bool, details: bool) {
-    let a = analyze(s);
+pub fn summary(s: &Session, color: bool, details: bool, lang: Language) {
+    let a = analyze_in(s, lang);
     if s.meta.mode == "demo" {
-        heading(color, "DÉMONSTRATION HORS LIGNE   /   DONNÉES FICTIVES")
+        heading(
+            color,
+            lang.text(
+                "DÉMONSTRATION HORS LIGNE   /   DONNÉES FICTIVES",
+                "OFFLINE EXAMPLE   /   SIMULATED DATA",
+            ),
+        )
     }
     heading(
         color,
         &format!(
             "NetDoctor  {}    {}   /   {}",
             s.meta.program,
-            netdoctor::summary::span(s),
-            s.meta.interface
+            netdoctor::summary::span_in(s, lang),
+            lang.label(&s.meta.interface)
         ),
     );
-    let overview = netdoctor::summary::Summary::build(s, &a);
+    let overview = netdoctor::summary::Summary::in_language(s, &a, lang);
     heading(color, &overview.headline);
     println!(
-        "{}\n{}\n\nÀ faire\n{}",
-        overview.lead, overview.location, overview.action
+        "{}",
+        localized!(
+            lang,
+            "{}\n{}\n\nÀ faire\n{}",
+            "{}\n{}\n\nNext steps\n{}",
+            overview.lead,
+            overview.location,
+            overview.action
+        )
     );
     if let Some(text) = overview.share {
-        heading(color, "À signaler à votre opérateur");
+        heading(
+            color,
+            lang.text("À signaler à votre opérateur", "What to tell your provider"),
+        );
         println!("{text}");
     }
     if !details {
         for g in a.failed_checks() {
             println!(
-                "Test en échec • {} vers {} • 0 réussite sur {} essais",
-                g.method.label(),
-                g.target,
-                g.sent
+                "{}",
+                localized!(
+                    lang,
+                    "Test en échec • {} vers {} • 0 réussite sur {} essais",
+                    "Failed check • {} to {} • 0 of {} attempts succeeded",
+                    lang.label(g.method.label()),
+                    lang.label(&g.target),
+                    g.sent
+                )
             );
         }
         return;
     }
     if !a.groups.is_empty() {
-        heading(color, "Mesures détaillées");
+        heading(color, lang.text("Mesures détaillées", "Detailed readings"));
         println!(
             "{:<14}{:<15}{:>12}{:>10}{:>9}{:>10}",
-            "Protocole", "Cible", "OK / tests", "Moy. ms", "Échec %", "Gigue ms"
+            lang.text("Protocole", "Protocol"),
+            lang.text("Cible", "Target"),
+            "OK / tests",
+            lang.text("Moy. ms", "Avg. ms"),
+            lang.text("Échec %", "Fail %"),
+            lang.text("Gigue ms", "Jitter ms")
         );
         for g in &a.groups {
             println!(
                 "{:<14}{:<15}{:>12}{:>10}{:>9}{:>10}",
-                g.method.label(),
-                g.target,
+                lang.label(g.method.label()),
+                lang.label(&g.target),
                 format!("{}/{}", g.success, g.sent),
-                value(g.mean),
-                value(g.errors_pct),
-                value(g.jitter)
+                lang.value(g.mean),
+                lang.value(g.errors_pct),
+                lang.value(g.jitter)
             );
             if let Some(reason) = s
                 .rounds
@@ -73,11 +96,17 @@ pub fn summary(s: &Session, color: bool, details: bool) {
             {
                 if g.unavailable > 0 {
                     println!(
-                        "     {} • {} test(s) indisponible(s)",
-                        reason.detail, g.unavailable
+                        "{}",
+                        localized!(
+                            lang,
+                            "     {} • {} test(s) indisponible(s)",
+                            "     {} • {} unavailable",
+                            lang.label(&reason.detail),
+                            g.unavailable
+                        )
                     );
                 } else {
-                    println!("     {}", reason.detail);
+                    println!("     {}", lang.label(&reason.detail));
                 }
             }
         }
@@ -85,31 +114,62 @@ pub fn summary(s: &Session, color: bool, details: bool) {
     if s.meta.mode == "trace" {
         for sample in s.rounds.iter().flat_map(|r| &r.samples) {
             println!(
-                "Saut {:>2}    {:<28}  {} ms",
-                sample.ttl.unwrap_or(0),
-                sample.detail,
-                value(sample.ms)
+                "{}",
+                localized!(
+                    lang,
+                    "Saut {:>2}    {:<28}  {} ms",
+                    "Hop {:>2}    {:<28}  {} ms",
+                    sample.ttl.unwrap_or(0),
+                    lang.label(&sample.detail),
+                    lang.value(sample.ms)
+                )
             );
         }
     }
-    println!("\nAlgérie et international : non évalués (aucune cible géolocalisée validée).");
+    println!(
+        "{}",
+        lang.text(
+            "\nAlgérie et international : non évalués (aucune cible géolocalisée validée).",
+            "\nNo regional comparison is available. No locations have been verified."
+        )
+    );
     if let Some(v) = a.availability() {
         println!(
-            "Réponse TCP v4 sur au moins un service : {v:.1} % ({}/{} séries).",
-            a.tcp_ok, a.tcp_rounds
+            "{}",
+            localized!(
+                lang,
+                "Réponse TCP v4 sur au moins un service : {v:.1} % ({}/{} séries).",
+                "At least one TCP v4 service responded in {v:.1}% of checks ({} of {}).",
+                a.tcp_ok,
+                a.tcp_rounds
+            )
         );
     }
     if s.meta.interval_s.is_some() {
         println!(
-            "Incidents TCP répétés : {}. Intervalles non observés : {}.",
-            a.incidents(),
-            a.events.len() - a.incidents()
+            "{}",
+            localized!(
+                lang,
+                "Incidents TCP répétés : {}. Intervalles non observés : {}.",
+                "Repeated TCP incidents — {}. Gaps in readings — {}.",
+                a.incidents(),
+                a.events.len() - a.incidents()
+            )
         );
     }
     if s.meta.mode == "dns" || s.meta.mode == "check --full" {
-        println!("Le cache et la méthode de résolution influencent les résultats DNS.");
+        println!(
+            "{}",
+            lang.text(
+                "Le cache et la méthode de résolution influencent les résultats DNS.",
+                "Caching and lookup methods affect DNS results."
+            )
+        );
     }
-    heading(color, "Interprétation indicative");
+    heading(
+        color,
+        lang.text("Interprétation indicative", "Interpreting the results"),
+    );
     for n in &a.notes {
         println!("  • {n}")
     }
@@ -125,7 +185,7 @@ fn read(label: &str) -> Result<Option<String>> {
     Ok(Some(v.trim().into()))
 }
 
-fn select(v: &str) -> Result<Action> {
+fn select(v: &str, lang: Language) -> Result<Action> {
     Ok(match v {
         "1" => Action::Check {
             full: false,
@@ -138,7 +198,11 @@ fn select(v: &str) -> Result<Action> {
         "3" => Action::Dns,
         "4" => Action::Trace,
         "5" => {
-            let d = read("Durée (ex. 30m, 1h, 24h, 7d) [1h]")?.context("Saisie interrompue")?;
+            let d = read(lang.text(
+                "Durée (ex. 30m, 1h, 24h, 7d) [1h]",
+                "Duration (e.g. 30m, 1h, 24h, 7d) [1h]",
+            ))?
+            .context(lang.text("Saisie interrompue", "Input cancelled"))?;
             let duration = monitor_duration(if d.is_empty() { "1h" } else { &d })
                 .map_err(anyhow::Error::msg)?;
             Action::Monitor {
@@ -160,52 +224,55 @@ fn select(v: &str) -> Result<Action> {
             full: false,
             local: true,
         },
-        _ => anyhow::bail!("Choix inconnu"),
+        _ => anyhow::bail!("{}", lang.text("Choix inconnu", "Unknown choice")),
     })
 }
 type Entry = (i64, Meta, String, i64);
-
-fn test_name(mode: &str) -> &str {
-    match mode {
-        "check" => "Diagnostic rapide",
-        "check --full" => "Diagnostic approfondi",
-        "check --local" => "Test de la box",
-        "dns" => "Comparaison DNS",
-        "monitor" => "Surveillance",
-        "trace" => "Trajet",
-        "ping" => "Temps de réponse",
-        _ => mode,
-    }
-}
 
 fn started(m: &Meta) -> String {
     stamp(m.started_ms.saturating_add(i64::from(m.offset_s) * 1000))
 }
 
-pub fn list(rows: &[Entry]) {
-    println!("   N°   Début du test          Test                     Relevés   État");
+pub fn list(rows: &[Entry], lang: Language) {
+    println!(
+        "{}",
+        lang.text(
+            "   N°   Début du test          Test                     Relevés   État",
+            "   No.  Start time             Test                  Readings   Status"
+        )
+    );
     for (id, m, state, count) in rows {
         let time = started(m);
+        let state = lang.label(state);
         let zone = if m.offset_s == 0 { " UTC" } else { "" };
         println!(
             "{id:>5}   {time}    {:<23}  {count:>5}   {state}{zone}",
-            test_name(&m.mode)
+            lang.test_name(&m.mode)
         );
     }
 }
 
 fn pick_session(
     rows: &[Entry],
+    lang: Language,
     mut ask: impl FnMut(&str) -> Result<Option<String>>,
 ) -> Result<Option<i64>> {
     if rows.is_empty() {
-        println!("Aucun test enregistré avec des mesures. Choisissez 1 pour un diagnostic rapide.");
+        println!(
+            "{}",
+            lang.text(
+                "Aucun test enregistré avec des mesures. Choisissez 1 pour un diagnostic rapide.",
+                "No tests with readings yet. Choose 1 for a quick check."
+            )
+        );
         return Ok(None);
     }
-    list(rows);
+    list(rows, lang);
     loop {
-        let Some(input) = ask(&format!(
+        let Some(input) = ask(&localized!(
+            lang,
             "Numéro du test (colonne N°) • Entrée = {} • 0 = retour >",
+            "Test number • Enter = {} • 0 = back >",
             rows[0].0
         ))?
         else {
@@ -231,34 +298,56 @@ fn pick_session(
                 .map(|r| r.0.to_string())
                 .collect::<Vec<_>>();
             if ids.is_empty() {
-                println!("Aucun test enregistré à cette date. Choisissez un numéro de la liste.");
+                println!(
+                    "{}",
+                    lang.text(
+                        "Aucun test enregistré à cette date. Choisissez un numéro de la liste.",
+                        "No tests on this date. Choose a number from the list."
+                    )
+                );
             } else {
                 println!(
-                    "Pour le {}, tapez un de ces numéros puis Entrée – {}",
-                    date.format("%d/%m/%Y"),
-                    ids.join(", ")
+                    "{}",
+                    localized!(
+                        lang,
+                        "Pour le {}, tapez un de ces numéros puis Entrée – {}",
+                        "Tests on {} — enter one of these numbers and press Enter – {}",
+                        date.format(lang.text("%d/%m/%Y", "%Y-%m-%d")),
+                        ids.join(", ")
+                    )
                 );
             }
         } else {
             println!(
-                "Ce numéro ne figure pas dans la liste. Choisissez le numéro à gauche du test souhaité."
+                "{}",
+                lang.text(
+                    "Ce numéro ne figure pas dans la liste. Choisissez le numéro à gauche du test souhaité.",
+                    "This number is not on the list. Enter the number to the left of the test you want.",
+                )
             );
         }
     }
 }
 
 fn choose_report(app: &App, summary: bool) -> Result<Option<Action>> {
+    let lang = app.language;
     let mut rows = app.db()?.history(0)?;
     rows.retain(|r| r.3 > 0);
     heading(
         app.color,
         if summary {
-            "Quel test voulez-vous résumer en une page ?"
+            lang.text(
+                "Quel test voulez-vous résumer en une page ?",
+                "Which test would you like to summarize on one page?",
+            )
         } else {
-            "Quel test voulez-vous exporter en quatre pages ?"
+            lang.text(
+                "Quel test voulez-vous exporter en quatre pages ?",
+                "Which test would you like to export as a four-page PDF?",
+            )
         },
     );
-    Ok(pick_session(&rows, read)?.map(|id| Action::Report {
+    Ok(pick_session(&rows, lang, read)?.map(|id| Action::Report {
         session: Some(id),
         export: Export {
             summary,
@@ -268,6 +357,7 @@ fn choose_report(app: &App, summary: bool) -> Result<Option<Action>> {
 }
 
 pub async fn menu(app: &App) -> Result<()> {
+    let lang = app.language;
     let mut pending = None;
     loop {
         let choice = if let Some(choice) = pending.take() {
@@ -275,10 +365,16 @@ pub async fn menu(app: &App) -> Result<()> {
         } else {
             heading(
                 app.color,
-                &format!("NetDoctor   /   v{VERSION}      Diagnostic de connexion"),
+                &localized!(
+                    lang,
+                    "NetDoctor   /   v{VERSION}      Diagnostic de connexion",
+                    "NetDoctor   /   v{VERSION}      Connection diagnostics"
+                ),
             );
             println!(
-                "
+                "{}",
+                lang.text(
+                    "
   1   Diagnostic rapide           6   Historique local
   2   Diagnostic approfondi       7   Rapport PDF complet
   3   Comparer les DNS            8   Paramètres et dossier
@@ -289,9 +385,22 @@ pub async fn menu(app: &App) -> Result<()> {
   0   Quitter
 
 Les choix 1 à 5 utilisent des services publics de Google ou Cloudflare.
-Aucune télémétrie. Les résultats restent sur cet ordinateur.\n"
+Aucune télémétrie. Les résultats restent sur cet ordinateur.\n",
+                    "
+  1   Quick check                6   Local history
+  2   Detailed check             7   Full PDF report
+  3   Compare DNS                8   Settings and data folder
+  4   Trace route                9   Offline PDF example
+  5   Monitor connection        10   Router only
+                                11   One-page PDF summary
+
+  0   Exit
+
+Options 1 to 5 contact public services run by Google or Cloudflare.
+No telemetry. Results stay on this computer.\n"
+                )
             );
-            let Some(choice) = read("Votre choix >")? else {
+            let Some(choice) = read(lang.text("Votre choix >", "Your choice >"))? else {
                 break;
             };
             choice
@@ -299,7 +408,7 @@ Aucune télémétrie. Les résultats restent sur cet ordinateur.\n"
         let action = match choice.as_str() {
             "0" => break,
             "7" | "11" => choose_report(app, choice == "11"),
-            _ => select(&choice).map(Some),
+            _ => select(&choice, lang).map(Some),
         };
         let result = match action {
             Ok(Some(a)) => app.execute(a).await,
@@ -307,9 +416,13 @@ Aucune télémétrie. Les résultats restent sur cet ordinateur.\n"
             Err(e) => Err(e),
         };
         if let Err(e) = result {
-            eprintln!("Erreur : {e:#}")
+            eprintln!("{}", lang.error(&e))
         }
-        let Some(next) = read("\nEntrée pour revenir au menu ou tapez un autre choix >")? else {
+        let Some(next) = read(lang.text(
+            "\nEntrée pour revenir au menu ou tapez un autre choix >",
+            "\nPress Enter to return to the menu or enter another choice >",
+        ))?
+        else {
             break;
         };
         if !next.is_empty() {
@@ -330,7 +443,10 @@ mod tests {
             (4, meta, "terminée".into(), 60),
         ];
         let mut it = inputs.iter();
-        pick_session(&rows, |_| Ok(it.next().map(|v| v.to_string()))).unwrap()
+        pick_session(&rows, Language::Fr, |_| {
+            Ok(it.next().map(|v| v.to_string()))
+        })
+        .unwrap()
     }
 
     #[test]
@@ -344,6 +460,9 @@ mod tests {
         assert_eq!(choice(&[""]), Some(5));
         assert_eq!(choice(&["0"]), None);
         assert_eq!(choice(&[]), None);
-        assert_eq!(pick_session(&[], |_| panic!("no prompt")).unwrap(), None);
+        assert_eq!(
+            pick_session(&[], Language::Fr, |_| panic!("no prompt")).unwrap(),
+            None
+        );
     }
 }

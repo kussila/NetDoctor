@@ -1,5 +1,12 @@
 # Versions
 
+## 0.4.0-dev.1 (en développement)
+
+- Passage du français à l’anglais depuis la barre de gauche, avec mémorisation du choix.
+- Export d’un même bilan en français ou en anglais, y compris pour les sessions précédentes.
+- Option `--lang fr` ou `--lang en` pour la console et ses PDF.
+- Présentation du projet, exemples et guide des mesures dans les deux langues.
+
 ## 0.3.0
 
 - Interface graphique Windows pour lancer un diagnostic, suivre les relevés en direct et retrouver les rapports.

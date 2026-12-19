@@ -1,6 +1,6 @@
 //! The desktop app, CLI and PDF use the same interpretation of a session.
 
-use crate::{analysis::Analysis, model::*};
+use crate::{analysis::Analysis, language::Language, localized, model::*};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq)]
@@ -31,11 +31,15 @@ pub struct Summary {
 }
 
 pub fn duration(ms: i64) -> String {
+    duration_in(ms, Language::Fr)
+}
+
+pub fn duration_in(ms: i64, lang: Language) -> String {
     if ms <= 0 {
-        return "Inconnue".into();
+        return lang.text("Inconnue", "Unknown").into();
     }
     if ms < 1000 {
-        return "Moins de 1 s".into();
+        return lang.text("Moins de 1 s", "Less than 1 s").into();
     }
     let secs = (ms + 500) / 1000;
     let mut parts = vec![];
@@ -72,18 +76,37 @@ pub fn zone(s: &Session) -> String {
 }
 
 pub fn span(s: &Session) -> String {
+    span_in(s, Language::Fr)
+}
+
+pub fn span_in(s: &Session, lang: Language) -> String {
     let start = s.rounds.first().map_or(s.meta.started_ms, |r| r.at_ms);
     let end = s.rounds.last().map_or(start, |r| r.at_ms);
-    let date = local_stamp(s, start, "%d/%m/%Y");
-    let end_date = local_stamp(s, end, "%d/%m/%Y");
+    let date = local_stamp(s, start, lang.text("%d/%m/%Y", "%Y-%m-%d"));
+    let end_date = local_stamp(s, end, lang.text("%d/%m/%Y", "%Y-%m-%d"));
     let first = local_stamp(s, start, "%H:%M:%S");
     let last = local_stamp(s, end, "%H:%M:%S");
     if start == end {
-        format!("{date} à {first}  ({})", zone(s))
+        localized!(
+            lang,
+            "{date} à {first}  ({})",
+            "{date} at {first}  ({})",
+            zone(s)
+        )
     } else if date == end_date {
-        format!("{date}  de {first} à {last}  ({})", zone(s))
+        localized!(
+            lang,
+            "{date}  de {first} à {last}  ({})",
+            "{date}  from {first} to {last}  ({})",
+            zone(s)
+        )
     } else {
-        format!("Du {date} à {first} au {end_date} à {last}  ({})", zone(s))
+        localized!(
+            lang,
+            "Du {date} à {first} au {end_date} à {last}  ({})",
+            "From {date} at {first} to {end_date} at {last}  ({})",
+            zone(s)
+        )
     }
 }
 
@@ -100,7 +123,7 @@ fn both(r: &Round, predicate: impl Fn(&Sample) -> bool) -> bool {
 
 // Only compare successful connections in the same round. A long connection
 // time is not the duration of an outage.
-fn isolated_delays(s: &Session) -> Option<String> {
+fn isolated_delays(s: &Session, lang: Language) -> Option<String> {
     let threshold = s.meta.settings.slow_ms as f64;
     let mut count = 0;
     let mut peak = None;
@@ -123,15 +146,21 @@ fn isolated_delays(s: &Session) -> Option<String> {
         }
     }
     let (ms, target, at) = peak?;
-    let when = local_stamp(s, at, "%d/%m à %H:%M:%S");
+    let when = local_stamp(s, at, lang.text("%d/%m à %H:%M:%S", "%Y-%m-%d at %H:%M:%S"));
     let frequency = if count == 1 {
-        "Un contrôle a montré".into()
+        lang.text("Un contrôle a montré", "One check showed").into()
     } else {
-        format!("{count} contrôles ont montré")
+        localized!(
+            lang,
+            "{count} contrôles ont montré",
+            "{count} checks showed"
+        )
     };
-    Some(format!(
+    Some(localized!(
+        lang,
         "{frequency} un retard sur un seul des deux services. Délai \
-         maximal de {ms:.0} ms vers {target} le {when}."
+         maximal de {ms:.0} ms vers {target} le {when}.",
+        "{frequency} a delay on just one service. The longest delay was {ms:.0} ms for {target} on {when}."
     ))
 }
 
@@ -190,11 +219,19 @@ pub(crate) fn periods(s: &Session, a: &Analysis) -> Vec<Period> {
     rows
 }
 
-fn cut_count(n: usize) -> String {
+fn cut_count(n: usize, lang: Language) -> String {
     if n == 1 {
-        "Une interruption de connexion".into()
+        lang.text(
+            "Une interruption de connexion",
+            "One connection interruption",
+        )
+        .into()
     } else {
-        format!("{n} interruptions de connexion")
+        localized!(
+            lang,
+            "{n} interruptions de connexion",
+            "{n} connection interruptions"
+        )
     }
 }
 
@@ -245,44 +282,58 @@ fn during(s: &Session, slow: bool) -> Evidence {
     evidence
 }
 
-fn support(s: &Session, rows: &[Period], message: &str) -> String {
+fn support(s: &Session, rows: &[Period], message: &str, lang: Language) -> String {
     let mut cuts = rows.iter().filter(|e| !e.slow);
-    let date = |ms| local_stamp(s, ms, "%d/%m/%Y");
+    let date = |ms| local_stamp(s, ms, lang.text("%d/%m/%Y", "%Y-%m-%d"));
     let clock = |ms| local_stamp(s, ms, "%H:%M:%S");
-    let when = |ms| format!("le {} à {}", date(ms), clock(ms));
+    let when = |ms| localized!(lang, "le {} à {}", "on {} at {}", date(ms), clock(ms));
     let timing = match (cuts.next(), cuts.next()) {
         (Some(a), Some(b)) if date(a.start) == date(b.start) => {
-            format!("{} et à {}", when(a.start), clock(b.start))
+            localized!(
+                lang,
+                "{} et à {}",
+                "{} and at {}",
+                when(a.start),
+                clock(b.start)
+            )
         }
-        (Some(a), Some(b)) => format!("{} et {}", when(a.start), when(b.start)),
+        (Some(a), Some(b)) => {
+            localized!(lang, "{} et {}", "{} and {}", when(a.start), when(b.start))
+        }
         (Some(a), None) => when(a.start),
         _ => when(s.meta.started_ms),
     };
     let lead = if rows.iter().filter(|p| !p.slow).count() > 2 {
-        "notamment "
+        lang.text("notamment ", "including ")
     } else {
         ""
     };
-    format!(
+    localized!(
+        lang,
         "J’ai eu des difficultés de connexion {lead}{timing}. {message} \
-         Pouvez-vous vérifier ma ligne sur cette période ?"
+         Pouvez-vous vérifier ma ligne sur cette période ?",
+        "I had connection problems {lead}{timing}. {message} Could you check my line for that period?"
     )
 }
 
 impl Summary {
     pub fn build(s: &Session, a: &Analysis) -> Self {
+        Self::in_language(s, a, Language::Fr)
+    }
+
+    pub fn in_language(s: &Session, a: &Analysis, lang: Language) -> Self {
         let gateway = a.get(Method::Icmp4, GATEWAY);
         let responsive =
             gateway.is_some_and(|v| v.sent >= 2 && v.success == v.sent && v.unavailable == 0);
         let summary = Self {
-            headline: "Résultat à confirmer".into(),
-            lead: "Les mesures disponibles ne permettent pas encore de localiser le problème."
+            headline: lang.text("Résultat à confirmer", "More information needed").into(),
+            lead: lang.text("Les mesures disponibles ne permettent pas encore de localiser le problème.", "These readings do not yet show where the problem is.")
                 .into(),
-            location: "Il manque une comparaison entre la box et les \
-                       services Internet au moment du problème."
+            location: lang.text("Il manque une comparaison entre la box et les \
+                       services Internet au moment du problème.", "We need to compare your router and the internet services at the time of the problem.")
                 .into(),
-            action: "Relancez le diagnostic rapide pendant la gêne, puis comparez \
-                     avec un autre appareil connecté à la même box."
+            action: lang.text("Relancez le diagnostic rapide pendant la gêne, puis comparez \
+                     avec un autre appareil connecté à la même box.", "Run a quick check when it happens again. Compare the results with another device on the same router.")
                 .into(),
             share: None,
             local: if responsive {
@@ -295,14 +346,14 @@ impl Summary {
         };
 
         if s.meta.mode == "trace" {
-            return summary.trace(s);
+            return summary.trace(s, lang);
         }
 
         // An outage can break DNS too. Check simultaneous failures first.
         let evidence = during(s, false);
         if evidence.rounds >= 2 {
             let gateway_seen = gateway.is_some_and(|g| g.success >= 2);
-            return summary.interruption(s, a.incidents(), evidence, gateway_seen);
+            return summary.interruption(s, a.incidents(), evidence, gateway_seen, lang);
         }
 
         let system = a.get(Method::SystemDns, "Système");
@@ -313,43 +364,51 @@ impl Summary {
                         .is_some_and(|ms| ms >= s.meta.settings.slow_dns_ms as f64))
         });
         if dns_problem {
-            return summary.dns_issue(s, a);
+            return summary.dns_issue(s, a, lang);
         }
         if a.slow_rounds >= 2 {
-            return summary.slow_connection(s, a.slow_rounds);
+            return summary.slow_connection(s, a.slow_rounds, lang);
         }
         if a.tcp_rounds >= 2 {
-            return summary.tcp_results(s, a, responsive);
+            return summary.tcp_results(s, a, responsive, lang);
         }
 
         let dns_ok = system.is_some_and(|r| r.success >= 2);
-        summary.single_test(&s.meta.mode, responsive, dns_ok)
+        summary.single_test(&s.meta.mode, responsive, dns_ok, lang)
     }
 
-    fn trace(mut self, s: &Session) -> Self {
+    fn trace(mut self, s: &Session, lang: Language) -> Self {
         let reached = s
             .rounds
             .iter()
             .flat_map(|r| &r.samples)
             .any(|m| m.outcome == Outcome::Ok);
         self.headline = if reached {
-            "Le service testé a répondu"
+            lang.text("Le service testé a répondu", "The service responded")
         } else {
-            "Le trajet reste incomplet"
+            lang.text("Le trajet reste incomplet", "The route is incomplete")
         }
         .into();
-        self.lead =
-            "Ce test suit le chemin entre votre ordinateur et un seul service Internet.".into();
+        self.lead = lang
+            .text(
+                "Ce test suit le chemin entre votre ordinateur et un seul service Internet.",
+                "This test follows the route from your computer to one internet service.",
+            )
+            .into();
         self.location = if reached {
-            "Le test est arrivé à destination. Les étapes silencieuses sur \
-             le trajet n’indiquent pas forcément un problème."
+            lang.text("Le test est arrivé à destination. Les étapes silencieuses sur \
+             le trajet n’indiquent pas forcément un problème.", "The test reached its destination. Some devices along the route may forward traffic without replying.")
         } else {
-            "Des équipements peuvent ignorer les demandes de test. On ne \
-             peut pas en déduire où la connexion s’arrête."
+            lang.text("Des équipements peuvent ignorer les demandes de test. On ne \
+             peut pas en déduire où la connexion s’arrête.", "Some devices ignore test requests. We cannot tell where the connection stopped.")
         }
         .into();
-        self.action = "Lancez un diagnostic rapide pour tester la box et \
-                       deux services Internet en même temps."
+        self.action = lang
+            .text(
+                "Lancez un diagnostic rapide pour tester la box et \
+                       deux services Internet en même temps.",
+                "Run a quick check to test your router and two internet services at the same time.",
+            )
             .into();
         self
     }
@@ -360,6 +419,7 @@ impl Summary {
         count: usize,
         evidence: Evidence,
         gateway_seen: bool,
+        lang: Language,
     ) -> Self {
         let n = evidence.rounds;
         self.remote = State::Problem;
@@ -371,83 +431,102 @@ impl Summary {
             .map(|x| x.end - x.start)
             .sum::<i64>();
         self.headline = if evidence.other_replies > 0 {
-            "L’accès à certains services est perturbé".into()
+            lang.text(
+                "L’accès à certains services est perturbé",
+                "Some services are hard to reach",
+            )
+            .into()
         } else if count > 0 {
-            cut_count(count)
+            cut_count(count, lang)
         } else {
-            "Les deux services sont difficiles à joindre".into()
+            lang.text(
+                "Les deux services sont difficiles à joindre",
+                "Both services are hard to reach",
+            )
+            .into()
         };
         self.lead = if count > 0 && recovered && evidence.other_replies == 0 {
-            format!(
+            localized!(
+                lang,
                 "Google et Cloudflare sont restés injoignables pendant environ {} au total.",
-                duration(total)
+                "Google and Cloudflare were both unreachable for about {} in total.",
+                duration_in(total, lang)
             )
         } else if evidence.other_replies > 0 {
-            "Les deux connexions testées ont échoué ensemble. D’autres \
-             échanges avec Internet ont tout de même réussi."
-                .into()
+            lang.text(
+                "Les deux connexions testées ont échoué ensemble. D’autres \
+             échanges avec Internet ont tout de même réussi.",
+                "Both connections failed at the same time, but other internet requests succeeded.",
+            )
+            .into()
         } else if count > 0 {
-            "Les deux services sont restés injoignables sur plusieurs tests. \
-             La fin de chaque incident n’est pas toujours connue."
+            lang.text("Les deux services sont restés injoignables sur plusieurs tests. \
+             La fin de chaque incident n’est pas toujours connue.", "Both services were unreachable for several checks. Some interruptions had no recorded end time.")
                 .into()
         } else {
-            format!(
+            localized!(
+                lang,
                 "Sur {n} tests, votre ordinateur n’a pu se connecter ni à \
-                 Google ni à Cloudflare. La durée est inconnue."
+                 Google ni à Cloudflare. La durée est inconnue.",
+                "Your computer could reach neither Google nor Cloudflare during {n} checks. The duration is unknown."
             )
         };
         if evidence.other_replies > 0 {
-            self.location = "Une partie des connexions fonctionne encore. Un blocage de \
-                             certaines applications ou un réglage réseau est possible."
+            self.location = lang.text("Une partie des connexions fonctionne encore. Un blocage de \
+                             certaines applications ou un réglage réseau est possible.", "Some connections still work. A network setting or a restriction on certain applications could explain this.")
                 .into();
-            self.action = "Essayez les mêmes sites sur un autre appareil avec la même box. Si un \
-                           seul appareil est touché, vérifiez ses réglages réseau."
+            self.action = lang.text("Essayez les mêmes sites sur un autre appareil avec la même box. Si un \
+                           seul appareil est touché, vérifiez ses réglages réseau.", "Try the same sites on a second device connected to this router. If only one device is affected, check its network settings.")
                 .into();
         } else if evidence.gateway_ok == n {
             self.local = State::Responding;
-            self.location = "La box répondait. Le problème semble se \
-                             situer entre votre box et Internet."
+            self.location = lang.text("La box répondait. Le problème semble se \
+                             situer entre votre box et Internet.", "Your router responded. The problem is likely between your router and the internet.")
                 .into();
-            self.action = "Au prochain incident, testez le même site sur un téléphone relié \
+            self.action = lang.text("Au prochain incident, testez le même site sur un téléphone relié \
                            au Wi-Fi de la box, données mobiles coupées. Si les deux \
-                           appareils sont touchés, contactez votre opérateur."
+                           appareils sont touchés, contactez votre opérateur.", "Next time, try the same site on a phone connected to your Wi-Fi with mobile data off. If both devices have trouble, contact your provider.")
                 .into();
             if count > 0 {
                 self.share = Some(support(
                     s,
                     &self.periods,
-                    "Ma box répondait, mais Google et Cloudflare étaient injoignables.",
+                    lang.text(
+                        "Ma box répondait, mais Google et Cloudflare étaient injoignables.",
+                        "My router was responding, but I could not reach Google or Cloudflare.",
+                    ),
+                    lang,
                 ));
             }
         } else if evidence.gateway_failed == n && gateway_seen {
             self.local = State::Problem;
             self.remote = State::Unknown;
             self.location =
-                "Votre ordinateur a perdu le contact avec la box en même temps que les \
-                 services Internet. Vérifiez d’abord la liaison avec la box."
+                lang.text("Votre ordinateur a perdu le contact avec la box en même temps que les \
+                 services Internet. Vérifiez d’abord la liaison avec la box.", "Your computer lost contact with the router and the internet services at the same time. Check the link to your router first.")
                     .into();
             self.action = if s.meta.interface == "Wi-Fi" {
-                "Rapprochez-vous de la box puis refaites le test avec un câble. Si le \
-                 problème disparaît, le Wi-Fi est la piste principale."
+                lang.text("Rapprochez-vous de la box puis refaites le test avec un câble. Si le \
+                 problème disparaît, le Wi-Fi est la piste principale.", "Move closer to your router, then try an Ethernet cable. If the problem goes away, Wi-Fi is the likely cause.")
             } else {
-                "Essayez un autre câble ou un autre port de la box. Vérifiez aussi si \
-                 un second appareil perd la connexion au même moment."
+                lang.text("Essayez un autre câble ou un autre port de la box. Vérifiez aussi si \
+                 un second appareil perd la connexion au même moment.", "Try another cable or router port. Check whether a second device loses its connection at the same time.")
             }
             .into();
         } else {
             self.local = State::Unknown;
-            self.location = "La box ne répond pas assez souvent aux tests pour savoir si \
-                             le problème vient de chez vous ou de la ligne."
+            self.location = lang.text("La box ne répond pas assez souvent aux tests pour savoir si \
+                             le problème vient de chez vous ou de la ligne.", "Your router did not respond often enough to tell whether the problem is at home or on the line.")
                 .into();
-            self.action = "Comparez avec un autre appareil sur la même box, puis \
+            self.action = lang.text("Comparez avec un autre appareil sur la même box, puis \
                            refaites le test par câble. Si les deux échouent, \
-                           signalez les horaires à votre opérateur."
+                           signalez les horaires à votre opérateur.", "Try another device on the same router, then use an Ethernet cable. If both tests fail, tell your provider when this happened.")
                 .into();
         }
         self
     }
 
-    fn dns_issue(mut self, s: &Session, a: &Analysis) -> Self {
+    fn dns_issue(mut self, s: &Session, a: &Analysis, lang: Language) -> Self {
         let public_fast = a
             .groups
             .iter()
@@ -458,52 +537,64 @@ impl Summary {
                         .is_some_and(|ms| ms < s.meta.settings.slow_dns_ms as f64)
             })
             .count();
-        self.headline = "Les sites peuvent tarder à s’ouvrir".into();
-        self.lead = "Votre ordinateur a du mal à trouver l’adresse du site à partir de \
-                     son nom. Cette étape précède l’ouverture de la page."
+        self.headline = lang
+            .text(
+                "Les sites peuvent tarder à s’ouvrir",
+                "Websites may take longer to open",
+            )
+            .into();
+        self.lead = lang.text("Votre ordinateur a du mal à trouver l’adresse du site à partir de \
+                     son nom. Cette étape précède l’ouverture de la page.", "Your computer has trouble finding the address of a website from its name. This happens before the page can load.")
             .into();
         self.location = if public_fast >= 2 {
-            "Les deux annuaires Internet testés répondent rapidement. Le service de \
-             recherche utilisé par votre ordinateur semble en cause."
+            lang.text("Les deux annuaires Internet testés répondent rapidement. Le service de \
+             recherche utilisé par votre ordinateur semble en cause.", "Both public lookup services responded quickly. The service your computer normally uses may be the cause.")
         } else if a.tcp_ok >= 2 {
-            "Les connexions directes répondent. Le problème semble \
-             concerner la recherche des adresses des sites."
+            lang.text("Les connexions directes répondent. Le problème semble \
+             concerner la recherche des adresses des sites.", "Direct connections work. The problem seems to be looking up website addresses.")
         } else {
-            "La recherche d’adresses est perturbée. Il faut aussi \
-             vérifier la connexion pour en déterminer la cause."
+            lang.text("La recherche d’adresses est perturbée. Il faut aussi \
+             vérifier la connexion pour en déterminer la cause.", "Address lookups are unreliable. Check the connection too before drawing conclusions.")
         }
         .into();
-        self.action = "Utilisez « Comparer les DNS » puis essayez les mêmes sites \
+        self.action = lang.text("Choisissez « Noms des sites » puis essayez les mêmes sites \
                        sur un autre appareil. Si le problème touche un seul \
-                       appareil, vérifiez sa configuration réseau."
+                       appareil, vérifiez sa configuration réseau.", "Choose DNS lookup, then try the same websites on another device. If only one device is affected, check its network settings.")
             .into();
         self
     }
 
-    fn slow_connection(mut self, s: &Session, rounds: usize) -> Self {
+    fn slow_connection(mut self, s: &Session, rounds: usize, lang: Language) -> Self {
         let evidence = during(s, true);
-        self.headline = "La connexion ralentit par moments".into();
-        self.lead = format!(
+        self.headline = lang
+            .text(
+                "La connexion ralentit par moments",
+                "The connection slows down at times",
+            )
+            .into();
+        self.lead = localized!(
+            lang,
             "Les deux services ont mis plus de temps que prévu à répondre lors \
              de {} tests. Les échanges ont tout de même abouti.",
+            "Both services took longer than expected to respond during {} checks. The connections still succeeded.",
             rounds
         );
         self.remote = State::Problem;
         self.location = if evidence.rounds == evidence.gateway_ok && evidence.rounds > 0 {
-            "Votre box restait joignable pendant les lenteurs. Le délai peut venir de la \
-             liaison locale, de la ligne ou du trajet vers les services."
+            lang.text("Votre box restait joignable pendant les lenteurs. Le délai peut venir de la \
+             liaison locale, de la ligne ou du trajet vers les services.", "Your router responded during the slowdowns. The delay could be on your network, on the line or along the route to the services.")
         } else {
-            "Les deux services ralentissent ensemble. Une comparaison par \
-             câble permet de vérifier si le Wi-Fi joue un rôle."
+            lang.text("Les deux services ralentissent ensemble. Une comparaison par \
+             câble permet de vérifier si le Wi-Fi joue un rôle.", "Both services slowed down together. Repeat the test with a cable to see whether Wi-Fi is a factor.")
         }
         .into();
-        self.action = "Mettez les téléchargements en pause et refaites le test par câble. \
-                       Notez si les lenteurs reviennent aux mêmes heures."
+        self.action = lang.text("Mettez les téléchargements en pause et refaites le test par câble. \
+                       Notez si les lenteurs reviennent aux mêmes heures.", "Pause downloads and test again over Ethernet. Note whether the slowdowns happen at the same times each day.")
             .into();
         self
     }
 
-    fn tcp_results(mut self, s: &Session, a: &Analysis, responsive: bool) -> Self {
+    fn tcp_results(mut self, s: &Session, a: &Analysis, responsive: bool, lang: Language) -> Self {
         let failures = a.tcp_rounds - a.tcp_ok;
         if let Some(t) = a
             .groups
@@ -512,17 +603,24 @@ impl Summary {
             && a.tcp_ok >= 2
         {
             self.remote = State::Problem;
-            self.headline = "Un seul service reste injoignable".into();
-            self.lead = format!(
+            self.headline = lang
+                .text(
+                    "Un seul service reste injoignable",
+                    "One service is unreachable",
+                )
+                .into();
+            self.lead = localized!(
+                lang,
                 "La connexion à {} a échoué à chaque essai. L’autre service Internet a répondu.",
+                "Every attempt to reach {} failed. The other internet service responded.",
                 t.target
             );
-            self.location = "L’accès à Internet fonctionne au moins en partie. Le problème \
-                             peut concerner ce service ou le chemin pour y accéder."
+            self.location = lang.text("L’accès à Internet fonctionne au moins en partie. Le problème \
+                             peut concerner ce service ou le chemin pour y accéder.", "Part of your internet connection is working. The problem could be with that service or the route to it.")
                 .into();
             self.action =
-                "Essayez d’autres sites, puis le même service sur un second appareil. Si \
-                           lui seul reste inaccessible, signalez son nom au support."
+                lang.text("Essayez d’autres sites, puis le même service sur un second appareil. Si \
+                           lui seul reste inaccessible, signalez son nom au support.", "Try other sites, then try the same service on another device. If only that service fails, give its name to support.")
                     .into();
         } else if failures > 0
             || a.groups
@@ -530,111 +628,163 @@ impl Summary {
                 .any(|g| g.method == Method::Tcp4 && g.success < g.sent)
         {
             self.remote = State::Problem;
-            self.headline = "Certains essais ont échoué".into();
-            self.lead = "Des connexions ont abouti et d’autres ont échoué. Les \
-                         mesures ne montrent pas d’interruption prolongée."
+            self.headline = lang
+                .text("Certains essais ont échoué", "Some attempts failed")
                 .into();
-            self.location = "Des échecs isolés ne suffisent pas à localiser le problème.".into();
-            self.action = "Lancez la surveillance pendant une heure au \
-                           moment où vous rencontrez le problème."
+            self.lead = lang.text("Des connexions ont abouti et d’autres ont échoué. Les \
+                         mesures ne montrent pas d’interruption prolongée.", "Some connections worked and others failed. The readings show no sustained interruption.")
+                .into();
+            self.location = lang
+                .text(
+                    "Des échecs isolés ne suffisent pas à localiser le problème.",
+                    "Isolated failures are not enough to locate the problem.",
+                )
+                .into();
+            self.action = lang.text("Lancez la surveillance pendant une heure au \
+                           moment où vous rencontrez le problème.", "Monitor your connection for an hour around the time the problem usually occurs.")
                 .into();
         } else if let Some(test) = a.failed_checks().next() {
             let other = a.failed_checks().find(|x| {
                 x.method == test.method && x.target != test.target && x.sent == test.sent
             });
             let targets = if let Some(second) = other {
-                format!("{} et {}", test.target, second.target)
+                localized!(
+                    lang,
+                    "{} et {}",
+                    "{} and {}",
+                    lang.label(&test.target),
+                    lang.label(&second.target)
+                )
             } else {
-                test.target.clone()
+                lang.label(&test.target).to_owned()
             };
-            self.headline = "Un test complémentaire a échoué".into();
+            self.headline = lang
+                .text(
+                    "Un test complémentaire a échoué",
+                    "An additional check failed",
+                )
+                .into();
             let name = match test.method {
-                Method::Tcp6 => "La connexion en IPv6",
-                Method::Https => "La recherche d’adresse par HTTPS",
-                Method::DnsUdp => "La recherche d’adresse par DNS direct",
-                _ => "La recherche d’adresse",
+                Method::Tcp6 => lang.text("La connexion en IPv6", "The IPv6 connection"),
+                Method::Https => lang.text(
+                    "La recherche d’adresse par HTTPS",
+                    "The DNS lookup over HTTPS",
+                ),
+                Method::DnsUdp => lang.text(
+                    "La recherche d’adresse par DNS direct",
+                    "The direct DNS lookup",
+                ),
+                _ => lang.text("La recherche d’adresse", "The address lookup"),
             };
-            self.lead = format!(
+            self.lead = localized!(
+                lang,
                 "{name} vers {targets} a échoué lors des {} essais. Les \
                  deux services restent joignables en IPv4.",
+                "{name} for {targets} failed on all {} attempts. Both services still responded over IPv4.",
                 test.sent
             );
-            self.location = "Ce problème concerne une façon de se connecter. Les \
-                             mesures ne montrent pas de coupure générale."
+            self.location = lang.text("Ce problème concerne une façon de se connecter. Les \
+                             mesures ne montrent pas de coupure générale.", "One connection method is affected. The results do not indicate a general outage.")
                 .into();
-            self.action = "Essayez vos sites habituels sur un autre appareil. La page 4 du \
-                           rapport complet détaille les résultats de chaque test."
+            self.action = lang.text("Essayez vos sites habituels sur un autre appareil. La page 4 du \
+                           rapport complet détaille les résultats de chaque test.", "Try your usual sites on another device. Page 4 of the full report shows the results for each test.")
                 .into();
         } else if a.slow_rounds == 0
-            && let Some(note) = isolated_delays(s)
+            && let Some(note) = isolated_delays(s, lang)
         {
             self.remote = State::Responding;
-            self.headline = "Les deux services ont répondu".into();
-            self.lead = note;
-            self.location = "L’autre service répondait rapidement au même moment. Ces délais ne \
-                             suffisent pas à identifier la cause ou à conclure à une coupure."
+            self.headline = lang
+                .text("Les deux services ont répondu", "Both services responded")
                 .into();
-            self.action = "Si un site est lent, notez l’heure et ouvrez-le sur un autre appareil \
-                           connecté à la même box. Comparez ensuite avec un câble si possible."
+            self.lead = note;
+            self.location = lang.text("L’autre service répondait rapidement au même moment. Ces délais ne \
+                             suffisent pas à identifier la cause ou à conclure à une coupure.", "The other service responded quickly at the same time. These delays alone cannot pinpoint the cause or confirm an outage.")
+                .into();
+            self.action = lang.text("Si un site est lent, notez l’heure et ouvrez-le sur un autre appareil \
+                           connecté à la même box. Comparez ensuite avec un câble si possible.", "If a site is slow, note the time and try it on another device using the same router. Compare with Ethernet if possible.")
                 .into();
         } else {
             self.remote = State::Responding;
-            self.headline = "Les deux services Internet répondent".into();
-            self.lead = "Aucune interruption d’accès aux deux services testés \
-                         n’a été observée pendant les mesures."
+            self.headline = lang
+                .text(
+                    "Les deux services Internet répondent",
+                    "Both internet services responded",
+                )
+                .into();
+            self.lead = lang.text("Aucune interruption d’accès aux deux services testés \
+                         n’a été observée pendant les mesures.", "We saw no simultaneous loss of access to the two services during these checks.")
                 .into();
             self.location = if responsive {
-                "La box et les services Internet ont répondu. Si un seul site pose \
-                 problème, le souci peut venir de ce site ou de l’application."
+                lang.text("La box et les services Internet ont répondu. Si un seul site pose \
+                 problème, le souci peut venir de ce site ou de l’application.", "The router and both services responded. If only one site is affected, the problem may be with the site or the app.")
             } else {
-                "L’accès aux services fonctionne. La box peut ignorer certaines \
-                 demandes de test tout en laissant passer les connexions."
+                lang.text("L’accès aux services fonctionne. La box peut ignorer certaines \
+                 demandes de test tout en laissant passer les connexions.", "The services are reachable. A router can ignore test requests while still passing traffic.")
             }
             .into();
-            self.action = "Si la gêne revient, lancez la surveillance pendant une heure et \
-                           notez le nom du site ou de l’application concernée."
+            self.action = lang.text("Si la gêne revient, lancez la surveillance pendant une heure et \
+                           notez le nom du site ou de l’application concernée.", "If the problem returns, monitor your connection for an hour. Note which website or app is affected.")
                 .into();
         }
         self
     }
 
-    fn single_test(mut self, mode: &str, responsive: bool, dns_ok: bool) -> Self {
+    fn single_test(mut self, mode: &str, responsive: bool, dns_ok: bool, lang: Language) -> Self {
         if mode == "check --local" {
             if responsive {
-                self.headline = "Votre box répond".into();
-                self.lead = "La liaison entre votre ordinateur et la box fonctionne pendant \
-                             ce test. L’accès à Internet n’a pas été testé."
+                self.headline = lang
+                    .text("Votre box répond", "Your router responded")
                     .into();
-                self.location = "Le test s’arrête à la box. Il ne permet pas de savoir ce \
-                     qui se passe sur la ligne ou du côté des sites."
+                self.lead = lang.text("La liaison entre votre ordinateur et la box fonctionne pendant \
+                             ce test. L’accès à Internet n’a pas été testé.", "Your computer could reach the router during this test. Internet access was not tested.")
+                    .into();
+                self.location = lang.text("Le test s’arrête à la box. Il ne permet pas de savoir ce \
+                     qui se passe sur la ligne ou du côté des sites.", "This test ends at your router. It cannot show what happens on the line or at the websites.")
                     .into();
             } else {
-                self.headline = "Liaison avec la box à vérifier".into();
-                self.lead = "NetDoctor n’a pas pu confirmer une liaison régulière avec la \
-                             box. Certaines box ignorent les demandes de test."
+                self.headline = lang
+                    .text(
+                        "Liaison avec la box à vérifier",
+                        "Check the link to your router",
+                    )
+                    .into();
+                self.lead = lang.text("NetDoctor n’a pas pu confirmer une liaison régulière avec la \
+                             box. Certaines box ignorent les demandes de test.", "NetDoctor could not confirm a steady connection to the router. Some routers ignore these requests.")
                     .into();
             }
-            self.action = "Vérifiez votre connexion au Wi-Fi ou le branchement du \
-                           câble, puis lancez le diagnostic rapide."
+            self.action = lang
+                .text(
+                    "Vérifiez votre connexion au Wi-Fi ou le branchement du \
+                           câble, puis lancez le diagnostic rapide.",
+                    "Check your Wi-Fi connection or cable, then run a quick check.",
+                )
                 .into();
         } else if mode == "dns" && dns_ok {
-            self.headline = "La recherche d’adresse fonctionne".into();
-            self.lead = "Votre ordinateur a retrouvé l’adresse du site testé. Ce \
-                         test vérifie seulement la recherche d’adresse."
+            self.headline = lang
+                .text("La recherche d’adresse fonctionne", "Address lookup works")
                 .into();
-            self.location = "La suite du trajet jusqu’au site reste à vérifier. Le \
-                             détail compare les services de recherche utilisés."
+            self.lead = lang.text("Votre ordinateur a retrouvé l’adresse du site testé. Ce \
+                         test vérifie seulement la recherche d’adresse.", "Your computer found the address of the test site. This check only tests name lookup.")
                 .into();
-            self.action = "Si des pages refusent de s’ouvrir, lancez le diagnostic rapide \
-                           et essayez les mêmes pages sur un autre appareil."
+            self.location = lang.text("La suite du trajet jusqu’au site reste à vérifier. Le \
+                             détail compare les services de recherche utilisés.", "The rest of the connection to the site still needs to be checked. The detailed results compare lookup services.")
+                .into();
+            self.action = lang.text("Si des pages refusent de s’ouvrir, lancez le diagnostic rapide \
+                           et essayez les mêmes pages sur un autre appareil.", "If pages still do not open, run a quick check and try the same pages on a second device.")
                 .into();
         } else if mode == "ping" {
-            self.headline = "Test de réponse des équipements".into();
-            self.lead = "Ce test demande aux équipements de répondre à un court message. Certains \
-                         peuvent ignorer ce message même si les sites fonctionnent."
+            self.headline = lang
+                .text("Test de réponse des équipements", "Device response test")
                 .into();
-            self.location =
-                "Le test seul ne permet pas de confirmer une coupure de la ligne.".into();
+            self.lead = lang.text("Ce test demande aux équipements de répondre à un court message. Certains \
+                         peuvent ignorer ce message même si les sites fonctionnent.", "This test sends a short message to each device. Some devices may ignore it even when websites are working.")
+                .into();
+            self.location = lang
+                .text(
+                    "Le test seul ne permet pas de confirmer une coupure de la ligne.",
+                    "This test alone cannot confirm an outage on your line.",
+                )
+                .into();
         }
         self
     }

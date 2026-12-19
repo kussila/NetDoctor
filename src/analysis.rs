@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub fn value(x: Option<f64>) -> String {
-    x.map_or_else(|| "n.d.".into(), |v| format!("{v:.1}"))
+    crate::language::Language::Fr.value(x)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -188,6 +188,10 @@ impl Tracker {
 }
 
 pub fn analyze(session: &Session) -> Analysis {
+    analyze_in(session, crate::language::Language::Fr)
+}
+
+pub fn analyze_in(session: &Session, lang: crate::language::Language) -> Analysis {
     let mut tracker = Tracker::default();
     let mut grouped = BTreeMap::<(Method, &str), Vec<(usize, &Sample)>>::new();
     let mut index = 0;
@@ -227,27 +231,49 @@ pub fn analyze(session: &Session) -> Analysis {
             .any(|s| s.outcome == Outcome::Ok);
         a.notes.push(
             if reached {
-                "La destination a répondu au dernier saut."
+                lang.text(
+                    "La destination a répondu au dernier saut.",
+                    "The destination replied at the final hop.",
+                )
             } else {
-                "La trace est incomplète. La destination n’a pas été confirmée."
+                lang.text(
+                    "La trace est incomplète. La destination n’a pas été confirmée.",
+                    "The route is incomplete. The destination did not confirm receipt.",
+                )
             }
             .into(),
         );
-        a.notes
-            .push("Un saut silencieux ne démontre pas une perte de trafic.".into());
+        a.notes.push(
+            lang.text(
+                "Un saut silencieux ne démontre pas une perte de trafic.",
+                "A silent hop does not prove traffic was lost.",
+            )
+            .into(),
+        );
         return a;
     }
     let bad_local = a
         .get(Method::Icmp4, GATEWAY)
         .is_some_and(|s| s.sent >= 3 && s.success > 0 && s.sent - s.success >= 2);
     if a.incidents() > 0 || (a.tcp_rounds >= 3 && a.tcp_rounds - a.tcp_ok >= 2) {
-        a.notes
-            .push("Plusieurs échecs simultanés vers les deux services TCP.".into());
+        a.notes.push(
+            lang.text(
+                "Plusieurs échecs simultanés vers les deux services TCP.",
+                "Both TCP services failed at the same time on several checks.",
+            )
+            .into(),
+        );
         a.notes.push(
             if bad_local {
-                "Passerelle irrégulière. Vérifier le Wi-Fi, le câble et le routeur."
+                lang.text(
+                    "Passerelle irrégulière. Vérifier le Wi-Fi, le câble et le routeur.",
+                    "The gateway did not respond consistently. Check Wi-Fi, cable and router.",
+                )
             } else {
-                "Vérifier le routeur, le VPN et le filtrage avant de conclure."
+                lang.text(
+                    "Vérifier le routeur, le VPN et le filtrage avant de conclure.",
+                    "Check the router, VPN and filtering settings before drawing conclusions.",
+                )
             }
             .into(),
         );
@@ -256,19 +282,33 @@ pub fn analyze(session: &Session) -> Analysis {
             .iter()
             .any(|g| g.method == Method::Icmp4 && g.sent >= 2 && g.success == 0)
     {
-        a.notes
-            .push("TCP a répondu malgré des échos absents. Filtrage ICMP possible.".into());
+        a.notes.push(
+            lang.text(
+                "TCP a répondu malgré des échos absents. Filtrage ICMP possible.",
+                "TCP worked despite missing echoes. ICMP may be filtered.",
+            )
+            .into(),
+        );
     }
     if a.slow_rounds >= 2 {
-        a.notes
-            .push("Délais TCP élevés sur les deux services. Répéter à une autre heure.".into());
+        a.notes.push(
+            lang.text(
+                "Délais TCP élevés sur les deux services. Répéter à une autre heure.",
+                "Both TCP services were slow. Repeat at a different time.",
+            )
+            .into(),
+        );
     }
     if a.get(Method::SystemDns, "Système").is_some_and(|s| {
         s.sent >= 3
             && (s.sent - s.success >= 2 || s.median.is_some_and(|v| v >= cfg.slow_dns_ms as f64))
     }) {
         a.notes.push(
-            "Résolution système lente ou irrégulière. Comparer les DNS et leur cache.".into(),
+            lang.text(
+                "Résolution système lente ou irrégulière. Comparer les DNS et leur cache.",
+                "System DNS is slow or inconsistent. Compare the DNS services and their caches.",
+            )
+            .into(),
         );
     }
     if a.groups.iter().any(|g| {
@@ -276,27 +316,46 @@ pub fn analyze(session: &Session) -> Analysis {
             && g.success >= 3
             && g.jitter.is_some_and(|j| j >= cfg.jitter_ms as f64)
     }) {
-        a.notes
-            .push("Variabilité ICMP élevée. Comparer les mesures en Ethernet et en Wi-Fi.".into());
+        a.notes.push(
+            lang.text(
+                "Variabilité ICMP élevée. Comparer les mesures en Ethernet et en Wi-Fi.",
+                "ICMP times vary widely. Compare Ethernet and Wi-Fi.",
+            )
+            .into(),
+        );
     }
     if a.groups
         .iter()
         .any(|g| g.method == Method::Tcp4 && g.sent >= 3 && g.success == 0)
         && a.tcp_ok >= 2
     {
-        a.notes
-            .push("Un service TCP reste muet. Incident ciblé ou filtrage possible.".into());
+        a.notes.push(
+            lang.text(
+                "Un service TCP reste muet. Incident ciblé ou filtrage possible.",
+                "One TCP service did not respond. Check for a service issue or filtering.",
+            )
+            .into(),
+        );
     }
     if a.notes.is_empty() {
         let measured = a.groups.iter().any(|g| g.success >= 3);
         let failures = a.groups.iter().any(|g| g.sent != g.success);
         a.notes.push(
             if !measured {
-                "Mesures insuffisantes. Répéter le diagnostic avant de conclure."
+                lang.text(
+                    "Mesures insuffisantes. Répéter le diagnostic avant de conclure.",
+                    "Too few readings. Repeat the test before drawing conclusions.",
+                )
             } else if failures {
-                "Des tests ont échoué. Répéter pour vérifier si le phénomène persiste."
+                lang.text(
+                    "Des tests ont échoué. Répéter pour vérifier si le phénomène persiste.",
+                    "Some checks failed. Repeat the test to see whether this persists.",
+                )
             } else {
-                "Aucune anomalie récurrente repérée dans les tests disponibles."
+                lang.text(
+                    "Aucune anomalie récurrente repérée dans les tests disponibles.",
+                    "No recurring issues were found in the available checks.",
+                )
             }
             .into(),
         );

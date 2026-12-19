@@ -1,7 +1,7 @@
 //! Offline exports. A session snapshot is immutable for the duration of each export.
 
 mod pdf;
-use crate::{analysis::analyze, model::*};
+use crate::{analysis::analyze_in, language::Language, model::*};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -64,22 +64,29 @@ fn csv_bytes(s: &Session) -> Result<Vec<u8>> {
 }
 
 pub fn render(session: &Session, fmt: Format) -> Result<Vec<u8>> {
+    render_in(session, fmt, Language::Fr)
+}
+
+pub fn render_in(session: &Session, fmt: Format, lang: Language) -> Result<Vec<u8>> {
     anyhow::ensure!(!session.rounds.is_empty(), "Aucune mesure");
 
     Ok(match fmt {
         Format::Json => {
-            let stats = analyze(session);
+            let stats = analyze_in(session, lang);
             serde_json::to_vec_pretty(&JsonReport {
                 schema: 1,
                 session,
-                summary: crate::summary::Summary::build(session, &stats),
+                summary: crate::summary::Summary::in_language(session, &stats, lang),
                 analysis: stats,
             })?
         }
         Format::Csv => csv_bytes(session)?,
-        Format::Pdf | Format::Summary => {
-            pdf::document(session, &analyze(session), matches!(fmt, Format::Summary))
-        }
+        Format::Pdf | Format::Summary => pdf::document(
+            session,
+            &analyze_in(session, lang),
+            matches!(fmt, Format::Summary),
+            lang,
+        ),
     })
 }
 
@@ -103,7 +110,17 @@ fn create(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 pub fn export(session: &Session, fmt: Format, output: &Path, checksum: bool) -> Result<()> {
-    let bytes = render(session, fmt)?;
+    export_in(session, fmt, output, checksum, Language::Fr)
+}
+
+pub fn export_in(
+    session: &Session,
+    fmt: Format,
+    output: &Path,
+    checksum: bool,
+    lang: Language,
+) -> Result<()> {
+    let bytes = render_in(session, fmt, lang)?;
     create(output, &bytes)?;
     if checksum {
         let mut path = output.as_os_str().to_owned();

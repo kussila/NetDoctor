@@ -1,12 +1,16 @@
 mod overview;
 mod widths;
-use crate::summary::{local_stamp, span, zone};
+use crate::{
+    language::Language,
+    localized,
+    summary::{local_stamp, span_in, zone},
+};
 use overview::overview;
 
 const LIGHT: Color = (0.936, 0.95, 0.963);
 const AMBER: Color = (0.58, 0.322, 0.01);
 use crate::{
-    analysis::{Analysis, Stats, value},
+    analysis::{Analysis, Stats},
     model::*,
 };
 use encoding_rs::WINDOWS_1252;
@@ -80,26 +84,43 @@ impl Sheet {
         }
     }
 
-    fn new(s: &Session, n: i32, total: i32) -> Self {
+    fn new(s: &Session, n: i32, total: i32, lang: Language) -> Self {
         let mut p = Self(Content::new());
         for (x, h) in [(42., 7.), (48., 12.), (54., 18.)] {
             p.bar(x, 47. - h, 4., h, GREEN)
         }
         p.text(65., 47., 18., true, INK, "NetDoctor");
         let (mark, c) = if s.meta.mode == "demo" {
-            ("EXEMPLE   /   DONNÉES FICTIVES".to_owned(), RED)
+            (
+                lang.text(
+                    "EXEMPLE   /   DONNÉES FICTIVES",
+                    "EXAMPLE   /   SIMULATED DATA",
+                )
+                .to_owned(),
+                RED,
+            )
         } else {
-            (format!("BILAN DE CONNEXION    /    N° {}", s.id), GREEN)
+            (
+                localized!(
+                    lang,
+                    "BILAN DE CONNEXION    /    N° {}",
+                    "CONNECTION REPORT    /    No. {}",
+                    s.id
+                ),
+                GREEN,
+            )
         };
         let w = widths::width(&WINDOWS_1252.encode(&mark).0, 10., true);
         p.text(553. - w, 45., 10., true, c, &mark);
         p.line(63.);
         p.line(784.);
         let footer = if n == 1 && total > 1 {
-            "Détail des incidents et mesures techniques à partir de la page 2".to_owned()
+            lang.text("Détail des incidents et mesures techniques à partir de la page 2", "See page 2 for individual incidents and the following pages for technical details.").to_owned()
         } else {
-            format!(
+            localized!(
+                lang,
                 "NetDoctor {}    /    Horaires de la session ({})",
+                "NetDoctor {}    /    Session times ({})",
                 VERSION,
                 zone(s)
             )
@@ -109,22 +130,22 @@ impl Sheet {
         p
     }
 
-    fn technical(s: &Session, n: i32, title: &str) -> Self {
-        let mut p = Self::new(s, n, 4);
+    fn technical(s: &Session, n: i32, title: &str, lang: Language) -> Self {
+        let mut p = Self::new(s, n, 4, lang);
         p.text(42., 105., 23., true, INK, title);
         p
     }
 
-    fn group(&mut self, y: f32, g: &Stats) {
+    fn group(&mut self, y: f32, g: &Stats, lang: Language) {
         let vals = [
-            g.method.label().to_string(),
-            g.target.clone(),
+            lang.label(g.method.label()).to_string(),
+            lang.label(&g.target).to_owned(),
             format!("{}/{}", g.success, g.sent),
-            value(g.mean),
-            value(g.median),
-            value(g.p95),
-            value(g.jitter),
-            value(g.errors_pct),
+            lang.value(g.mean),
+            lang.value(g.median),
+            lang.value(g.p95),
+            lang.value(g.jitter),
+            lang.value(g.errors_pct),
         ];
         for (i, x) in [43., 120., 195., 272., 331., 387., 437., 501.]
             .into_iter()
@@ -153,9 +174,14 @@ fn main_series(a: &Analysis, m: Method) -> Option<&Stats> {
         .max_by_key(|g| (g.target != GATEWAY, g.success))
 }
 
-fn charts(s: &Session, a: &Analysis) -> Sheet {
-    let mut p = Sheet::technical(s, 3, "Évolution des mesures");
-    p.sub(42., 131., &span(s));
+fn charts(s: &Session, a: &Analysis, lang: Language) -> Sheet {
+    let mut p = Sheet::technical(
+        s,
+        3,
+        lang.text("Évolution des mesures", "Readings over time"),
+        lang,
+    );
+    p.sub(42., 131., &span_in(s, lang));
     let choice = [
         Method::Tcp4,
         Method::Icmp4,
@@ -169,10 +195,12 @@ fn charts(s: &Session, a: &Analysis) -> Sheet {
     if let Some(g) = choice {
         p.label(
             175.,
-            &format!(
+            &localized!(
+                lang,
                 "{}   /   {}   /   délais moyens par intervalle",
-                g.method.label(),
-                g.target
+                "{}   /   {}   /   mean response time by interval",
+                lang.label(g.method.label()),
+                lang.label(&g.target)
             ),
         );
         let bins = s.rounds.len().clamp(1, 100);
@@ -201,9 +229,12 @@ fn charts(s: &Session, a: &Analysis) -> Sheet {
         p.label(
             450.,
             if g.method == Method::Icmp4 {
-                "Échos ICMP sans succès par intervalle"
+                lang.text(
+                    "Échos ICMP sans succès par intervalle",
+                    "Unsuccessful ICMP echoes by interval",
+                )
             } else {
-                "Tests en échec par intervalle"
+                lang.text("Tests en échec par intervalle", "Failed checks by interval")
             },
         );
         for (top, ceiling, unit) in [(212., max, "ms"), (485., 100., "%")] {
@@ -247,43 +278,53 @@ fn charts(s: &Session, a: &Analysis) -> Sheet {
         p.sub(
             42.,
             698.,
-            &format!(
-                "{} intervalles de même largeur sur la période. Le gris \
-                 signale un intervalle sans mesure exploitable.",
+            &localized!(lang, "{} intervalles de même largeur sur la période. Le gris \
+                 signale un intervalle sans mesure exploitable.", "The session is split into {} equal intervals. Grey marks intervals with no usable readings.",
                 bins
             ),
         );
         p.sub(
             42.,
             717.,
-            "Le délai moyen exclut les échecs. Un intervalle \
-             sans succès n’a pas de barre de délai.",
+            lang.text("Le délai moyen exclut les échecs. Un intervalle \
+             sans succès n’a pas de barre de délai.", "Averages exclude failures. Intervals without a successful reply have no response time bar."),
         );
         p.sub(
             42.,
             736.,
-            "Un taux d’échec nul ne produit aucune barre orange. Les \
-             valeurs détaillées figurent dans le CSV.",
+            lang.text("Un taux d’échec nul ne produit aucune barre orange. Les \
+             valeurs détaillées figurent dans le CSV.", "No orange bar means no failed checks in that interval. See the CSV file for individual readings."),
         );
     } else {
-        p.label(176., "Aucune série comparable");
+        p.label(
+            176.,
+            lang.text("Aucune série comparable", "No comparable readings"),
+        );
         p.sub(
             42.,
             203.,
-            "Une trace ou un test indisponible ne fournit pas de série chronologique exploitable.",
+            lang.text("Une trace ou un test indisponible ne fournit pas de série chronologique exploitable.", "A route trace or an unavailable test does not provide a usable time series."),
         );
         p.sub(
             42.,
             223.,
-            "Pour étudier la stabilité, utilisez la commande netdoctor monitor --duration 1h.",
+            lang.text(
+                "Pour étudier la stabilité, utilisez la commande netdoctor monitor --duration 1h.",
+                "To check stability, run netdoctor monitor --duration 1h.",
+            ),
         );
     }
     p
 }
 
-fn journal(s: &Session, a: &Analysis) -> Sheet {
-    let mut p = Sheet::technical(s, 2, "Journal des observations");
-    p.sub(42., 131., &span(s));
+fn journal(s: &Session, a: &Analysis, lang: Language) -> Sheet {
+    let mut p = Sheet::technical(
+        s,
+        2,
+        lang.text("Journal des observations", "Event log"),
+        lang,
+    );
+    p.sub(42., 131., &span_in(s, lang));
     let trace: Vec<_> = s
         .rounds
         .iter()
@@ -291,7 +332,13 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
         .filter(|m| m.method == Method::Trace)
         .collect();
     if !trace.is_empty() {
-        p.label(171., "Trace IPv4   /   adresses des sauts masquées");
+        p.label(
+            171.,
+            lang.text(
+                "Trace IPv4   /   adresses des sauts masquées",
+                "IPv4 route   /   hop addresses hidden",
+            ),
+        );
         for (i, m) in trace.iter().enumerate().take(24) {
             let y = 202. + i as f32 * 20.;
             p.text(
@@ -300,15 +347,18 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 10.,
                 true,
                 INK,
-                &format!("Saut {}", m.ttl.unwrap_or(0)),
+                &localized!(lang, "Saut {}", "Hop {}", m.ttl.unwrap_or(0)),
             );
-            p.sub(150., y, &m.detail);
-            p.sub(400., y, &format!("{} ms", value(m.ms)));
+            p.sub(150., y, lang.label(&m.detail));
+            p.sub(400., y, &format!("{} ms", lang.value(m.ms)));
         }
         p.sub(
             42.,
             740.,
-            "Un routeur peut ignorer une requête ICMP et continuer à acheminer les paquets.",
+            lang.text(
+                "Un routeur peut ignorer une requête ICMP et continuer à acheminer les paquets.",
+                "A router may ignore an ICMP request and still forward traffic.",
+            ),
         );
     } else {
         let mut events: Vec<_> = a
@@ -318,7 +368,7 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 (
                     e.start_ms,
                     e.end_ms,
-                    e.kind.as_str(),
+                    lang.label(&e.kind),
                     e.recovery,
                     if e.rounds == 0 { SUB } else { RED },
                 )
@@ -326,17 +376,29 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
             .collect();
         let episodes = crate::summary::periods(s, a);
         for p in episodes.iter().filter(|e| e.slow) {
-            events.push((p.start, p.end, "Délai TCP élevé", p.resumed, AMBER))
+            events.push((
+                p.start,
+                p.end,
+                lang.text("Délai TCP élevé", "High TCP delay"),
+                p.resumed,
+                AMBER,
+            ))
         }
         events.sort_by_key(|e| e.0);
-        p.label(171., "Interruptions, lenteurs et pauses de mesure");
+        p.label(
+            171.,
+            lang.text(
+                "Interruptions, lenteurs et pauses de mesure",
+                "Interruptions, slowdowns and gaps in readings",
+            ),
+        );
         p.bar(42., 189., 511., 22., FAINT);
         for (x, col) in [
-            (46., "Début"),
-            (160., "Dernier relevé"),
-            (274., "Écart"),
-            (335., "Observation"),
-            (474., "Fin connue"),
+            (46., lang.text("Début", "Start")),
+            (160., lang.text("Dernier relevé", "Last reading")),
+            (274., lang.text("Écart", "Elapsed")),
+            (335., lang.text("Observation", "Event")),
+            (474., lang.text("Fin connue", "End known")),
         ] {
             p.text(x, 204., 9., true, GREEN, col)
         }
@@ -348,7 +410,11 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 9.,
                 false,
                 INK,
-                &local_stamp(s, start, "%d/%m/%Y %H:%M:%S"),
+                &local_stamp(
+                    s,
+                    start,
+                    lang.text("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S"),
+                ),
             );
             p.text(
                 160.,
@@ -356,7 +422,7 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 9.,
                 false,
                 INK,
-                &local_stamp(s, end, "%d/%m/%Y %H:%M:%S"),
+                &local_stamp(s, end, lang.text("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S")),
             );
             p.fit(
                 274.,
@@ -372,11 +438,11 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 474.,
                 y,
                 if color == SUB {
-                    "n.d."
+                    lang.text("n.d.", "N/A")
                 } else if resumed {
-                    "Oui"
+                    lang.text("Oui", "Yes")
                 } else {
-                    "Inconnue"
+                    lang.text("Inconnue", "Unknown")
                 },
             );
             p.line(y + 8.);
@@ -386,9 +452,9 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
                 42.,
                 239.,
                 if s.meta.interval_s.is_some() {
-                    "Aucun incident répété dans les séries enregistrées."
+                    lang.text("Aucun incident répété dans les séries enregistrées.", "No repeated incidents in the recorded readings.")
                 } else {
-                    "Cette session ponctuelle ne permet pas de mesurer les coupures dans le temps."
+                    lang.text("Cette session ponctuelle ne permet pas de mesurer les coupures dans le temps.", "A single test cannot establish how often interruptions occur.")
                 },
             );
         }
@@ -396,9 +462,11 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
             p.sub(
                 42.,
                 623.,
-                &format!(
+                &localized!(
+                    lang,
                     "16 premières observations sur {}. Le journal \
                      complet figure dans l’export JSON.",
+                    "Showing the first 16 of {} events. The JSON export contains the full log.",
                     events.len()
                 ),
             )
@@ -423,7 +491,10 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
             }
             p.label(
                 462.,
-                "Part des séries avec deux échecs TCP, par heure locale",
+                lang.text(
+                    "Part des séries avec deux échecs TCP, par heure locale",
+                    "Share of checks with two TCP failures by local hour",
+                ),
             );
             let peak = hours
                 .iter()
@@ -450,35 +521,34 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
             p.sub(
                 42.,
                 622.,
-                "En gris, aucune série complète sur cette tranche \
-                 horaire. Les jours de la session sont regroupés.",
+                lang.text("En gris, aucune série complète sur cette tranche \
+                 horaire. Les jours de la session sont regroupés.", "Grey indicates hours without any complete checks. Results combine all days in the session."),
             );
         }
-        p.label(660., "Lecture du journal");
+        p.label(660., lang.text("Lecture du journal", "How to read the log"));
         p.sub(
             42.,
             684.,
-            "Une interruption correspond à deux échecs TCP v4 simultanés \
-             lors d’au moins deux contrôles consécutifs.",
+            lang.text("Une interruption correspond à deux échecs TCP v4 simultanés \
+             lors d’au moins deux contrôles consécutifs.", "An interruption means both TCP connections over IPv4 failed in at least two consecutive checks."),
         );
         p.sub(
             42.,
             703.,
-            "La fin correspond au premier contrôle rétabli. Si elle est \
-             inconnue, le tableau donne le dernier relevé affecté.",
+            lang.text("La fin correspond au premier contrôle rétabli. Si elle est \
+             inconnue, le tableau donne le dernier relevé affecté.", "The end is the first check showing recovery. If unknown, the table shows the last affected reading."),
         );
         p.sub(
             42.,
             722.,
-            "Un écart supérieur à 1,5 fois l’intervalle prévu interrompt \
-             la série. La cause de cet écart reste inconnue.",
+            lang.text("Un écart supérieur à 1,5 fois l’intervalle prévu interrompt \
+             la série. La cause de cet écart reste inconnue.", "A gap longer than 1.5 times the scheduled interval breaks the series. Its cause is unknown."),
         );
         p.sub(
             42.,
             741.,
-            &format!(
-                "Les deux délais TCP ont atteint ou dépassé {} ms lors de {} \
-                 contrôles. Deux de suite marquent un épisode.",
+            &localized!(lang, "Les deux délais TCP ont atteint ou dépassé {} ms lors de {} \
+                 contrôles. Deux de suite marquent un épisode.", "Both TCP times reached at least {} ms in {} checks. Two consecutive checks indicate a slowdown.",
                 s.meta.settings.slow_ms, a.slow_rounds
             ),
         );
@@ -486,30 +556,49 @@ fn journal(s: &Session, a: &Analysis) -> Sheet {
     p
 }
 
-fn methods(s: &Session, a: &Analysis) -> Sheet {
-    let mut p = Sheet::technical(s, 4, "Résultats techniques");
+fn methods(s: &Session, a: &Analysis, lang: Language) -> Sheet {
+    let mut p = Sheet::technical(
+        s,
+        4,
+        lang.text("Résultats techniques", "Technical results"),
+        lang,
+    );
     let m = &s.meta;
     let cfg = &m.settings;
     p.sub(
         42.,
         129.,
-        &format!(
+        &localized!(
+            lang,
             "{}    /    {} séries    /    {}",
-            span(s),
+            "{}    /    {} checks    /    {}",
+            span_in(s, lang),
             s.rounds.len(),
-            m.interface
+            lang.label(&m.interface)
         ),
     );
     let field = |v: &str| {
         if v.is_empty() {
-            "Non renseigné".to_string()
+            lang.text("Non renseigné", "Not provided").to_string()
         } else {
-            v.to_owned()
+            match (m.mode.as_str(), v) {
+                ("demo", "Opérateur fictif") => lang.text(v, "Example provider").into(),
+                ("demo", "Fibre, offre fictive") => lang.text(v, "Example fiber plan").into(),
+                _ => v.to_owned(),
+            }
         }
     };
     for (x, label, v) in [
-        (42., "Opérateur déclaré", field(&cfg.operator)),
-        (245., "Offre déclarée", field(&cfg.plan)),
+        (
+            42.,
+            lang.text("Opérateur déclaré", "Reported provider"),
+            field(&cfg.operator),
+        ),
+        (
+            245.,
+            lang.text("Offre déclarée", "Reported plan"),
+            field(&cfg.plan),
+        ),
         (446., "Mode", m.mode.clone()),
     ] {
         p.sub(x, 154., label);
@@ -523,29 +612,35 @@ fn methods(s: &Session, a: &Analysis) -> Sheet {
             &v,
         );
     }
-    p.label(205., "Détail par protocole");
+    p.label(
+        205.,
+        lang.text("Détail par protocole", "Results by protocol"),
+    );
     p.bar(42., 217., 511., 23., FAINT);
     for (x, t) in [
-        (43., "Mesure"),
-        (120., "Cible"),
+        (43., lang.text("Mesure", "Test")),
+        (120., lang.text("Cible", "Target")),
         (195., "OK / tests"),
-        (272., "Moy."),
-        (331., "Méd."),
+        (272., lang.text("Moy.", "Avg.")),
+        (331., lang.text("Méd.", "Median")),
         (387., "P95"),
-        (437., "Gigue"),
-        (501., "Échec %"),
+        (437., lang.text("Gigue", "Jitter")),
+        (501., lang.text("Échec %", "Fail %")),
     ] {
         p.text(x, 232., 9., true, GREEN, t);
     }
     for (i, g) in a.groups.iter().take(12).enumerate() {
-        p.group(257. + i as f32 * 16., g)
+        p.group(257. + i as f32 * 16., g, lang)
     }
     if a.groups.is_empty() {
         p.sub(
             42.,
             257.,
-            "Les réponses de la trace sont détaillées en page 2. Les \
+            lang.text(
+                "Les réponses de la trace sont détaillées en page 2. Les \
              délais des sauts ne sont pas additionnés.",
+                "Route replies appear on page 2. Individual hop times are not added together.",
+            ),
         )
     }
     let y = (271. + a.groups.len().min(12) as f32 * 16.).max(357.);
@@ -553,8 +648,8 @@ fn methods(s: &Session, a: &Analysis) -> Sheet {
     p.sub(
         42.,
         y + 10.,
-        "Délais en millisecondes. Les essais indisponibles sont \
-         exclus. n.d. signifie « non disponible ».",
+        lang.text("Délais en millisecondes. Les essais indisponibles sont \
+         exclus. n.d. signifie « non disponible ».", "Times are in milliseconds. Unavailable attempts are excluded. N/A means no value is available."),
     );
     if let Some(rate) = a.availability() {
         p.fit(
@@ -564,56 +659,79 @@ fn methods(s: &Session, a: &Analysis) -> Sheet {
             10.5,
             true,
             INK,
-            &format!(
+            &localized!(
+                lang,
                 "Au moins un service TCP v4 a répondu dans {} séries sur {} ({:.1} %).",
-                a.tcp_ok, a.tcp_rounds, rate
+                "At least one IPv4 TCP service responded in {} of {} checks ({:.1}%).",
+                a.tcp_ok,
+                a.tcp_rounds,
+                rate
             ),
         );
     }
-    p.label(y + 61., "Comment lire les mesures");
+    p.label(
+        y + 61.,
+        lang.text("Comment lire les mesures", "Understanding the readings"),
+    );
     p.sub(
         42.,
         y + 82.,
-        "Les délais portent sur les réponses reçues. La médiane \
-         partage les délais en deux groupes égaux.",
+        lang.text("Les délais portent sur les réponses reçues. La médiane \
+         partage les délais en deux groupes égaux.", "Response times cover successful replies only. The median is the midpoint of the recorded times."),
     );
     p.sub(
         42.,
         y + 100.,
-        "À partir de 20 réponses, le P95 indique le délai que 95 % des réponses ne dépassent pas.",
+        lang.text("À partir de 20 réponses, le P95 indique le délai que 95 % des réponses ne dépassent pas.", "With at least 20 replies, P95 is the time within which 95% of replies arrived."),
     );
     p.sub(
         42.,
         y + 118.,
-        "La gigue est la moyenne des écarts absolus entre \
-         deux délais successifs pour un même test.",
+        lang.text("La gigue est la moyenne des écarts absolus entre \
+         deux délais successifs pour un même test.", "Jitter is the mean absolute difference between successive response times for the same test."),
     );
     p.sub(
         42.,
         y + 136.,
-        "Un échec TCP, DNS ou HTTPS ne mesure pas une perte de \
-         paquets. Certaines box ignorent les échos ICMP.",
+        lang.text("Un échec TCP, DNS ou HTTPS ne mesure pas une perte de \
+         paquets. Certaines box ignorent les échos ICMP.", "TCP, DNS or HTTPS failures do not measure packet loss. Some routers ignore ICMP echoes."),
     );
-    p.label(y + 169., "Paramètres de la session");
+    p.label(
+        y + 169.,
+        lang.text("Paramètres de la session", "Session settings"),
+    );
     let step = m
         .interval_s
-        .map(|v| format!("Un contrôle toutes les {v} s"))
-        .unwrap_or_else(|| "Contrôles ponctuels".into());
+        .map(|v| {
+            localized!(
+                lang,
+                "Un contrôle toutes les {v} s",
+                "One check every {v} s"
+            )
+        })
+        .unwrap_or_else(|| lang.text("Contrôles ponctuels", "Single diagnostic").into());
     p.sub(
         42.,
         y + 190.,
-        &format!(
+        &localized!(
+            lang,
             "{step}. Délai maximal de {} ms par sonde. Version de collecte {}.",
-            cfg.timeout_ms, m.program
+            "{step}. Timeout per probe is {} ms. Recorded with version {}.",
+            cfg.timeout_ms,
+            m.program
         ),
     );
     p.sub(
         42.,
         y + 208.,
-        &format!(
+        &localized!(
+            lang,
             "Seuils de lenteur de {} ms pour TCP, {} ms pour le DNS \
              du système et {} ms pour la gigue ICMP.",
-            cfg.slow_ms, cfg.slow_dns_ms, cfg.jitter_ms
+            "Thresholds are {} ms for TCP, {} ms for system DNS and {} ms for ICMP jitter.",
+            cfg.slow_ms,
+            cfg.slow_dns_ms,
+            cfg.jitter_ms
         ),
     );
     if m.mode != "check --local" {
@@ -631,16 +749,18 @@ fn methods(s: &Session, a: &Analysis) -> Sheet {
         p.sub(
             42.,
             y + 270.,
-            "Les adresses anycast peuvent desservir différents pays. Elles \
-             ne permettent pas de situer un incident par pays.",
+            lang.text("Les adresses anycast peuvent desservir différents pays. Elles \
+             ne permettent pas de situer un incident par pays.", "Anycast can route traffic to different countries. These readings cannot locate a fault by country."),
         );
     }
     p
 }
-pub(super) fn document(s: &Session, a: &Analysis, short: bool) -> Vec<u8> {
+pub(super) fn document(s: &Session, a: &Analysis, short: bool, lang: Language) -> Vec<u8> {
     let mut pdf = Pdf::new();
     let total = if short { 1 } else { 4 };
-    pdf.catalog(Ref::new(1)).pages(Ref::new(2));
+    pdf.catalog(Ref::new(1))
+        .pages(Ref::new(2))
+        .lang(TextStr(lang.text("fr", "en")));
     pdf.pages(Ref::new(2))
         .kids((0..total).map(|i| Ref::new(5 + i * 2)))
         .count(total);
@@ -651,10 +771,10 @@ pub(super) fn document(s: &Session, a: &Analysis, short: bool) -> Vec<u8> {
     }
     for i in 0..total {
         let p = match i {
-            0 => overview(s, a, total),
-            1 => journal(s, a),
-            2 => charts(s, a),
-            _ => methods(s, a),
+            0 => overview(s, a, total, lang),
+            1 => journal(s, a, lang),
+            2 => charts(s, a, lang),
+            _ => methods(s, a, lang),
         };
         let id = 5 + i * 2;
         let mut page = pdf.page(Ref::new(id));
@@ -668,7 +788,9 @@ pub(super) fn document(s: &Session, a: &Analysis, short: bool) -> Vec<u8> {
         page.finish();
         pdf.stream(Ref::new(id + 1), &p.0.finish());
     }
-    pdf.document_info(Ref::new(13))
-        .title(TextStr("NetDoctor | Bilan de connexion"));
+    pdf.document_info(Ref::new(13)).title(TextStr(lang.text(
+        "NetDoctor | Bilan de connexion",
+        "NetDoctor | Connection report",
+    )));
     pdf.finish()
 }

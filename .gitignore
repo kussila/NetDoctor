@@ -10,6 +10,7 @@
 *.json
 *.pdf
 !docs/exemple.pdf
+!docs/example.pdf
 .env*
 *.log
 .idea/

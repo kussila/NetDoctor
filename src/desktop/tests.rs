@@ -1,11 +1,18 @@
 use super::{model::*, paint::*};
-use netdoctor::{demo, engine::Job};
+use netdoctor::{demo, engine::Job, language::Language};
 use std::path::PathBuf;
 
 #[test]
 fn render_main_screens() {
+    for language in [Language::Fr, Language::En] {
+        render_screens(language)
+    }
+}
+
+fn render_screens(language: Language) {
     let mut canvas = Canvas::new(1100, 748).unwrap();
     let mut s = State {
+        language,
         interface: "Wi-Fi".into(),
         ..State::default()
     };
@@ -21,7 +28,9 @@ fn render_main_screens() {
         if let Some(dir) = std::env::var_os("ND_SCREENS") {
             canvas
                 .px
-                .save_png(PathBuf::from(dir).join(format!("{name}.png")))
+                .save_png(
+                    PathBuf::from(dir).join(format!("{name}{}.png", language.text("", "-en"))),
+                )
                 .unwrap();
         }
     };
@@ -104,7 +113,7 @@ fn old_history_to_both_pdfs_and_demo_is_separate() {
     let root = &temp.0;
     let mut ctrl = controller();
     let work = ctrl.act(Action::Read(0)).unwrap();
-    ctrl.state.accept(work.execute(root, |_| {}));
+    ctrl.state.accept(work.execute(root, Language::Fr, |_| {}));
     assert_eq!(ctrl.state.screen, Screen::Detail);
     assert!(!root.exists());
     let mut fixture = demo::fixture().unwrap();
@@ -118,27 +127,33 @@ fn old_history_to_both_pdfs_and_demo_is_separate() {
     db.finish(id, "terminée").unwrap();
     db.begin(&fixture.meta).unwrap();
     let fetch = ctrl.act(Action::Go(Screen::History)).unwrap();
-    ctrl.state.accept(fetch.execute(root, |_| {}));
+    ctrl.state.accept(fetch.execute(root, Language::Fr, |_| {}));
     assert_eq!(ctrl.state.rows.len(), 1);
     let mut c = Canvas::new(1000, 680).unwrap();
     c.render(&ctrl.state);
     let click = hit(&c.marks, 355., 165.).unwrap();
     assert_eq!(click, Action::Read(id));
     let read = ctrl.act(click).unwrap();
-    ctrl.state.accept(read.execute(root, |_| {}));
+    ctrl.state.accept(read.execute(root, Language::Fr, |_| {}));
     assert_eq!(ctrl.state.screen, Screen::Detail);
     assert_eq!(ctrl.state.detail.as_ref().unwrap().id, id);
-    c.render(&ctrl.state);
-    for (x, pages) in [(360., 1), (600., 4)] {
-        let button = hit(&c.marks, x, 601.).unwrap();
-        let Some(super::Work::Export(session, summary)) = ctrl.act(button) else {
-            panic!("No export")
-        };
-        assert_eq!(session, id);
-        let path = export(root, session, summary).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/Count {pages}")));
-        ctrl.state.accept(Event::Exported("OK".into()));
+    for (lang, code) in [(Language::Fr, "fr"), (Language::En, "en")] {
+        ctrl.act(Action::SetLanguage(lang));
+        assert_eq!(ctrl.state.detail.as_ref().unwrap().id, id);
+        c.render(&ctrl.state);
+        for (x, pages) in [(360., 1), (600., 4)] {
+            let button = hit(&c.marks, x, 601.).unwrap();
+            let Some(super::Work::Export(session, summary)) = ctrl.act(button) else {
+                panic!("No export")
+            };
+            assert_eq!(session, id);
+            let path = export(root, session, summary, ctrl.state.language).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let pdf = String::from_utf8_lossy(&bytes);
+            assert!(pdf.contains(&format!("/Count {pages}")));
+            assert!(pdf.contains(&format!("/Lang ({code})")));
+            ctrl.state.accept(Event::Exported("OK".into()));
+        }
     }
     ctrl.act(Action::Back);
     assert_eq!(ctrl.state.screen, Screen::History);
@@ -166,7 +181,9 @@ fn monitor_navigation_and_cancel_before_first_probe() {
     ctrl.act(Action::Go(Screen::Setup));
     assert_eq!(ctrl.state.screen, Screen::Live);
     ctrl.act(Action::Stop);
-    let event = work.execute(&temp.0, |e| assert!(matches!(e, Event::Started(_))));
+    let event = work.execute(&temp.0, Language::Fr, |e| {
+        assert!(matches!(e, Event::Started(_)))
+    });
     assert!(matches!(event, Event::Done(None)));
     ctrl.state.accept(event);
     assert!(ctrl.state.live.is_none());
@@ -269,4 +286,47 @@ fn measure_home_render_time() {
     }
     times.sort();
     println!("Offscreen median {:?}, p95 {:?}", times[25], times[48]);
+}
+
+#[test]
+fn language_preference_works_without_a_database() {
+    let tmp = Temp::new();
+    assert_eq!(Language::load(&tmp.0), Language::Fr);
+    Language::En.save(&tmp.0).unwrap();
+    assert_eq!(Language::load(&tmp.0), Language::En);
+    Language::Fr.save(&tmp.0).unwrap();
+    assert_eq!(Language::load(&tmp.0), Language::Fr);
+    std::fs::write(tmp.0.join("language.txt"), "unknown").unwrap();
+    assert_eq!(Language::load(&tmp.0), Language::Fr);
+    assert!(!tmp.0.join("history.sqlite3").exists());
+}
+
+#[test]
+fn language_switch_keeps_monitoring_and_the_open_report() {
+    let tmp = Temp::new();
+    let mut ctrl = controller();
+    let mut canvas = Canvas::new(1000, 680).unwrap();
+    ctrl.act(Action::Go(Screen::Setup));
+    let _monitor = ctrl.act(Action::Start).unwrap();
+    ctrl.state.accept(Event::Tick([Reading::Ok(5.); 3], 1, 60));
+    canvas.render(&ctrl.state);
+    let pick = hit(&canvas.marks, 149., 476.).unwrap();
+    assert_eq!(pick, Action::SetLanguage(Language::En));
+    assert!(ctrl.act(pick).is_none());
+    assert_eq!(ctrl.state.screen, Screen::Live);
+    assert_eq!(ctrl.state.live.as_ref().unwrap().done, 1);
+    assert!(ctrl.cancel.is_some());
+    let read = ctrl.act(Action::Read(0)).unwrap();
+    ctrl.state
+        .accept(read.execute(&tmp.0, Language::En, |_| {}));
+    let overview = |state: &State| {
+        let d = state.detail.as_ref().unwrap();
+        d.text(state.language).overview.headline.clone()
+    };
+    assert_eq!(overview(&ctrl.state), "2 connection interruptions");
+    assert!(ctrl.act(Action::SetLanguage(Language::Fr)).is_none());
+    assert_eq!(ctrl.state.screen, Screen::Detail);
+    assert_eq!(overview(&ctrl.state), "2 interruptions de connexion");
+    assert!(ctrl.state.live.is_some());
+    assert!(!tmp.0.exists());
 }

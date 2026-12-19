@@ -1,5 +1,7 @@
 # Comment lire un diagnostic
 
+[NetDoctor en français](../README.md) · [English](en.md) · [Exemple de rapport](exemple.pdf)
+
 Pendant une surveillance, le plus utile est de comparer les réponses de la box et des deux services Internet **au même moment**.
 
 | Observation | Vérification à faire |

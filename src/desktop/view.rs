@@ -1,6 +1,8 @@
 use super::{icons::Icon, model::*, paint::*};
 use Action::*;
-use netdoctor::{engine::Job, model::VERSION, summary::State as Link};
+use netdoctor::{
+    engine::Job, language::Language, localized, model::VERSION, summary::State as Link,
+};
 impl Canvas {
     fn card(&mut self, a: Area) {
         self.rect(a, 15., WHITE);
@@ -85,6 +87,7 @@ impl Canvas {
     }
 
     fn nav(&mut self, s: &State) {
+        let lang = s.language;
         let end = HEIGHT + self.dy;
         self.rect([0., -self.dy, 218., HEIGHT + 2. * self.dy], 0., WHITE);
         self.rect([217., -self.dy, 1., HEIGHT + 2. * self.dy], 0., RULE);
@@ -102,9 +105,21 @@ impl Canvas {
             _ => s.screen,
         };
         for (i, (page, label, icon)) in [
-            (Screen::Home, "Diagnostic", Icon::Pulse),
-            (Screen::Setup, "Surveillance", Icon::Timer),
-            (Screen::History, "Mes rapports", Icon::Files),
+            (
+                Screen::Home,
+                lang.text("Diagnostic", "Diagnostics"),
+                Icon::Pulse,
+            ),
+            (
+                Screen::Setup,
+                lang.text("Surveillance", "Monitoring"),
+                Icon::Timer,
+            ),
+            (
+                Screen::History,
+                lang.text("Mes rapports", "My reports"),
+                Icon::Files,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -129,16 +144,43 @@ impl Canvas {
                 self.disc(185., y + 22.5, 4., TEAL);
             }
         }
+        self.switch(
+            [18., end - 222., 181., 39.],
+            &["Français", "English"],
+            usize::from(lang == Language::En),
+            |i| SetLanguage([Language::Fr, Language::En][i]),
+        );
         let a = [14., end - 171., 189., 42.];
         if self.button(a, Read(0)) {
             self.rect(a, 8., FAINT);
         }
         self.icon(Icon::Example, 37., end - 150., 18., MUTED);
-        self.text(57., end - 145., "Voir un exemple", 14., TEXT, REG);
+        self.text(
+            57.,
+            end - 145.,
+            lang.text("Voir un exemple", "View example"),
+            14.,
+            TEXT,
+            REG,
+        );
         self.rule(25., end - 112., 166.);
         self.icon(Icon::Lock, 34., end - 80., 17., MUTED);
-        self.text(51., end - 75., "Vie privée", 14., TEXT, BOLD);
-        self.text(26., end - 49., "Bilans sur ce PC", 13., MUTED, REG);
+        self.text(
+            51.,
+            end - 75.,
+            lang.text("Vie privée", "Privacy"),
+            14.,
+            TEXT,
+            BOLD,
+        );
+        self.text(
+            26.,
+            end - 49.,
+            lang.text("Bilans sur ce PC", "Reports stay on this PC"),
+            13.,
+            MUTED,
+            REG,
+        );
         self.text(
             26.,
             end - 25.,
@@ -159,7 +201,7 @@ impl Canvas {
             Screen::Setup => self.setup(s, x, w),
             Screen::Live => {
                 if let Some(live) = &s.live {
-                    self.live(live, x, w)
+                    self.live(live, x, w, s.language)
                 }
             }
             Screen::History => self.history(s, x, w),
@@ -184,12 +226,13 @@ impl Canvas {
     }
 
     fn start_button(&mut self, s: &State, x: f32, y: f32, w: f32, text: &str) {
+        let lang = s.language;
         if s.live.is_some() {
             self.control(
                 [x, y, w, 48.],
                 Go(Screen::Live),
                 Icon::Pulse,
-                "Voir le test en cours",
+                lang.text("Voir le test en cours", "View current test"),
                 true,
             );
         } else {
@@ -198,10 +241,14 @@ impl Canvas {
     }
 
     fn home(&mut self, s: &State, x: f32, w: f32) {
+        let lang = s.language;
         self.heading(
             x,
-            "Ma connexion",
-            "Vérifiez la liaison entre votre ordinateur, votre box et Internet.",
+            lang.text("Ma connexion", "My connection"),
+            lang.text(
+                "Vérifiez la liaison entre votre ordinateur, votre box et Internet.",
+                "Check the connection between your computer, your router and the internet.",
+            ),
         );
         self.card([x, 125., w, 360.]);
         let mid = x + w / 2.;
@@ -218,19 +265,27 @@ impl Canvas {
         }
         let device = match s.interface.as_str() {
             "Wi-Fi" => "Wi-Fi",
-            "Ethernet" => "Câble Ethernet",
-            _ => "Cet appareil",
+            "Ethernet" => lang.text("Câble Ethernet", "Ethernet cable"),
+            _ => lang.text("Cet appareil", "This device"),
         };
         for (i, (name, status, icon)) in [
-            ("Ordinateur", device, Icon::Computer),
+            (lang.text("Ordinateur", "Computer"), device, Icon::Computer),
             (
-                "Box",
-                if dns { "Hors du test" } else { "À tester" },
+                lang.text("Box", "Router"),
+                if dns {
+                    lang.text("Hors du test", "Not included")
+                } else {
+                    lang.text("À tester", "Ready to test")
+                },
                 Icon::Router,
             ),
             (
                 "Internet",
-                if local { "Hors du test" } else { "À tester" },
+                if local {
+                    lang.text("Hors du test", "Not included")
+                } else {
+                    lang.text("À tester", "Ready to test")
+                },
                 Icon::Globe,
             ),
         ]
@@ -247,15 +302,32 @@ impl Canvas {
         self.rule(x + 26., 320., w - 52.);
         self.switch(
             [x + 25., 344., w - 50., 44.],
-            &["Rapide", "Approfondi", "Box seule", "Noms des sites"],
+            &[
+                lang.text("Rapide", "Quick"),
+                lang.text("Approfondi", "Detailed"),
+                lang.text("Box seule", "Router only"),
+                lang.text("Noms des sites", "DNS lookup"),
+            ],
             s.mode,
             Mode,
         );
         let txt = [
-            "3 contrôles de votre box et de l’accès à Internet.",
-            "6 contrôles pour vérifier la connexion et la recherche des adresses des sites.",
-            "Seule la liaison entre ce PC et la box sera testée.",
-            "Comparez la recherche d’adresses sur ce PC, chez Google et Cloudflare.",
+            lang.text(
+                "3 contrôles de votre box et de l’accès à Internet.",
+                "Check your router and internet access three times.",
+            ),
+            lang.text(
+                "6 contrôles pour vérifier la connexion et la recherche des adresses des sites.",
+                "Run six checks on your connection and website address lookups.",
+            ),
+            lang.text(
+                "Seule la liaison entre ce PC et la box sera testée.",
+                "Only test the connection between this PC and the router.",
+            ),
+            lang.text(
+                "Comparez la recherche d’adresses sur ce PC, chez Google et Cloudflare.",
+                "Compare DNS lookups on this PC with Google and Cloudflare.",
+            ),
         ][s.mode];
         let button = 232.;
         self.para(
@@ -275,20 +347,43 @@ impl Canvas {
             x + w - 26. - button,
             410.,
             button,
-            "Lancer le diagnostic",
+            lang.text("Lancer le diagnostic", "Run diagnostics"),
         );
-        self.text(x, 530., "Dernier test", 18., INK, BOLD);
-        self.link(x + w, 530., AllReports, "Tous les rapports", true);
+        self.text(
+            x,
+            530.,
+            lang.text("Dernier test", "Latest test"),
+            18.,
+            INK,
+            BOLD,
+        );
+        self.link(
+            x + w,
+            530.,
+            AllReports,
+            lang.text("Tous les rapports", "All reports"),
+            true,
+        );
         if let Some(row) = s.rows.first() {
-            self.row(row, [x, 549., w, 80.], true);
+            self.row(row, [x, 549., w, 80.], true, lang);
         } else {
             self.card([x, 549., w, 80.]);
             self.icon(Icon::Clock, x + 32., 589., 22., MUTED);
-            self.text(x + 59., 583., "Aucun test enregistré", 15., INK, BOLD);
+            self.text(
+                x + 59.,
+                583.,
+                lang.text("Aucun test enregistré", "No saved tests"),
+                15.,
+                INK,
+                BOLD,
+            );
             self.text(
                 x + 59.,
                 605.,
-                "Votre premier bilan apparaîtra ici.",
+                lang.text(
+                    "Votre premier bilan apparaîtra ici.",
+                    "Your first result will appear here.",
+                ),
                 14.,
                 MUTED,
                 REG,
@@ -298,9 +393,15 @@ impl Canvas {
             x,
             656.,
             if local {
-                "Ce test ne contacte aucun service Internet."
+                lang.text(
+                    "Ce test ne contacte aucun service Internet.",
+                    "This test does not contact any internet services.",
+                )
             } else {
-                "Les tests Internet utilisent les services publics de Cloudflare et Google."
+                lang.text(
+                    "Les tests Internet utilisent les services publics de Cloudflare et Google.",
+                    "Internet checks use public services from Cloudflare and Google.",
+                )
             },
             12.5,
             MUTED,
@@ -309,20 +410,44 @@ impl Canvas {
     }
 
     fn setup(&mut self, s: &State, x: f32, w: f32) {
+        let lang = s.language;
         self.heading(
             x,
-            "Surveiller ma connexion",
-            "Repérez les coupures et les ralentissements qui reviennent dans la journée.",
+            lang.text("Surveiller ma connexion", "Monitor my connection"),
+            lang.text(
+                "Repérez les coupures et les ralentissements qui reviennent dans la journée.",
+                "Find out when your connection drops or slows down during the day.",
+            ),
         );
         self.card([x, 124., w, 379.]);
-        self.text(x + 28., 166., "Durée de la surveillance", 17., INK, BOLD);
+        self.text(
+            x + 28.,
+            166.,
+            lang.text("Durée de la surveillance", "Monitoring duration"),
+            17.,
+            INK,
+            BOLD,
+        );
         self.switch(
             [x + 26., 184., w - 52., 48.],
-            &DURATION.map(|x| x.0),
+            &DURATION.map(|(label, seconds)| {
+                if seconds == 604800 {
+                    lang.text(label, "7 days")
+                } else {
+                    label
+                }
+            }),
             s.duration,
             Duration,
         );
-        self.text(x + 28., 274., "Mesure toutes les", 17., INK, BOLD);
+        self.text(
+            x + 28.,
+            274.,
+            lang.text("Mesure toutes les", "Check every"),
+            17.,
+            INK,
+            BOLD,
+        );
         self.switch(
             [x + 26., 292., w - 52., 48.],
             &PERIOD.map(|x| x.0),
@@ -332,7 +457,10 @@ impl Canvas {
         self.text(
             x + 28.,
             371.,
-            "Une coupure entre deux contrôles peut passer inaperçue.",
+            lang.text(
+                "Une coupure entre deux contrôles peut passer inaperçue.",
+                "Short interruptions between checks may go unnoticed.",
+            ),
             14.,
             MUTED,
             REG,
@@ -342,8 +470,10 @@ impl Canvas {
         self.text(
             x + 63.,
             446.,
-            &format!(
+            &localized!(
+                lang,
                 "{} contrôles prévus",
+                "{} scheduled checks",
                 DURATION[s.duration].1 / PERIOD[s.period].1
             ),
             16.,
@@ -353,26 +483,39 @@ impl Canvas {
         self.text(
             x + 63.,
             467.,
-            "Arrêt possible à tout moment",
+            lang.text("Arrêt possible à tout moment", "You can stop at any time"),
             14.,
             MUTED,
             REG,
         );
-        self.start_button(s, x + w - 284., 426., 258., "Lancer la surveillance");
-        self.text(x, 555., "Pendant la surveillance", 18., INK, BOLD);
+        self.start_button(
+            s,
+            x + w - 284.,
+            426.,
+            258.,
+            lang.text("Lancer la surveillance", "Start monitoring"),
+        );
+        self.text(
+            x,
+            555.,
+            lang.text("Pendant la surveillance", "While monitoring"),
+            18.,
+            INK,
+            BOLD,
+        );
         self.para(
             x,
             583.,
             w,
-            "Vous pouvez réduire la fenêtre. Gardez l’ordinateur allumé et évitez la mise en \
+            lang.text("Vous pouvez réduire la fenêtre. Gardez l’ordinateur allumé et évitez la mise en \
              veille. Les contrôles de la box, de Google et de Cloudflare seront enregistrés sur ce \
-             PC.",
+             PC.", "You can minimize this window. Keep your computer awake. NetDoctor saves the results for your router, Google and Cloudflare on this PC."),
             15.,
             TEXT,
         );
     }
 
-    fn row(&mut self, r: &Row, a: Area, alone: bool) {
+    fn row(&mut self, r: &Row, a: Area, alone: bool, lang: Language) {
         let [x, y, w, h] = a;
         let cy = y + h / 2.;
         let hover = self.button(a, Read(r.id));
@@ -383,7 +526,7 @@ impl Canvas {
             self.rect(a, if alone { 15. } else { 8. }, 0xedf7f5)
         }
         self.icon(
-            if r.name == "Surveillance" {
+            if r.mode == "monitor" {
                 Icon::Timer
             } else {
                 Icon::Pulse
@@ -393,42 +536,63 @@ impl Canvas {
             21.,
             TEAL,
         );
-        self.text(x + 56., cy - 3., r.name, 15., INK, BOLD);
-        self.text(x + 56., cy + 18., &r.time, 13.5, MUTED, REG);
-        self.text(x + w * 0.50, cy + 5., &r.interface, 14., TEXT, REG);
+        self.text(x + 56., cy - 3., lang.test_name(&r.mode), 15., INK, BOLD);
+        self.text(x + 56., cy + 18., &r.time(lang), 13.5, MUTED, REG);
+        self.text(
+            x + w * 0.50,
+            cy + 5.,
+            lang.label(&r.interface),
+            14.,
+            TEXT,
+            REG,
+        );
         let count = if r.partial {
-            "Partiel".into()
+            lang.text("Partiel", "Partial").into()
         } else if r.count == 1 {
-            "1 relevé".into()
+            lang.text("1 relevé", "1 reading").into()
         } else {
-            format!("{} relevés", r.count)
+            localized!(lang, "{} relevés", "{} readings", r.count)
         };
         self.right(x + w - 60., cy + 5., &count, 14., TEXT, REG);
         self.icon(Icon::Right, x + w - 28., cy, 18., MUTED);
     }
 
     fn history(&mut self, s: &State, x: f32, w: f32) {
+        let lang = s.language;
         self.heading(
             x,
-            "Mes rapports",
-            "Choisissez un test pour lire son bilan ou créer un PDF.",
+            lang.text("Mes rapports", "My reports"),
+            lang.text(
+                "Choisissez un test pour lire son bilan ou créer un PDF.",
+                "Choose a test to read its results or create a PDF.",
+            ),
         );
         self.control(
             [x + w - 164., 33., 164., 42.],
             Folder,
             Icon::Folder,
-            "Dossier PDF",
+            lang.text("Dossier PDF", "PDF folder"),
             false,
         );
         if s.rows.is_empty() {
             self.card([x, 135., w, 342.]);
             self.disc(x + w / 2., 216., 40., MINT);
             self.icon(Icon::Files, x + w / 2., 216., 39., TEAL);
-            self.middle(x + w / 2., 299., "Aucun test enregistré", 22., INK, BOLD);
+            self.middle(
+                x + w / 2.,
+                299.,
+                lang.text("Aucun test enregistré", "No saved tests"),
+                22.,
+                INK,
+                BOLD,
+            );
             self.middle(
                 x + w / 2.,
                 329.,
-                "Les bilans de vos tests apparaîtront ici.",
+                lang.text(
+                    "Les bilans de vos tests apparaîtront ici.",
+                    "Your results will appear here.",
+                ),
                 15.,
                 MUTED,
                 REG,
@@ -437,7 +601,7 @@ impl Canvas {
                 [x + w / 2. - 111., 371., 222., 46.],
                 Go(Screen::Home),
                 Icon::Pulse,
-                "Faire un diagnostic",
+                lang.text("Faire un diagnostic", "Run diagnostics"),
                 true,
             );
             return;
@@ -449,34 +613,48 @@ impl Canvas {
             if i > 0 {
                 self.rule(x + 23., y, w - 46.)
             }
-            self.row(row, [x + 7., y + 1., w - 14., 70.], false);
+            self.row(row, [x + 7., y + 1., w - 14., 70.], false, lang);
         }
         let y = 182. + n as f32 * 72.;
         self.text(
             x,
             y,
-            &format!("{} à {} sur {}", s.offset + 1, s.offset + n, s.rows.len()),
+            &localized!(
+                lang,
+                "{} à {} sur {}",
+                "{} to {} of {}",
+                s.offset + 1,
+                s.offset + n,
+                s.rows.len()
+            ),
             14.,
             MUTED,
             REG,
         );
         if s.offset > 0 {
-            self.link(x + w - 239., y, Prev, "Précédents", false);
+            self.link(
+                x + w - 239.,
+                y,
+                Prev,
+                lang.text("Précédents", "Previous"),
+                false,
+            );
         }
         if s.offset + n < s.rows.len() {
-            self.link(x + w, y, Next, "Suivants", true);
+            self.link(x + w, y, Next, lang.text("Suivants", "Next"), true);
         }
     }
 
     fn detail(&mut self, s: &State, d: &Detail, x: f32, w: f32) {
+        let lang = s.language;
         self.link(
             x,
             50.,
             Back,
             match s.back {
-                Screen::History => "Mes rapports",
-                Screen::Setup => "Surveillance",
-                _ => "Diagnostic",
+                Screen::History => lang.text("Mes rapports", "My reports"),
+                Screen::Setup => lang.text("Surveillance", "Monitoring"),
+                _ => lang.text("Diagnostic", "Diagnostics"),
             },
             false,
         );
@@ -484,16 +662,20 @@ impl Canvas {
             x + w,
             50.,
             if d.id == 0 {
-                "EXEMPLE   /   DONNÉES FICTIVES"
+                lang.text(
+                    "EXEMPLE   /   DONNÉES FICTIVES",
+                    "EXAMPLE   /   SIMULATED DATA",
+                )
             } else if d.partial {
-                "BILAN PARTIEL"
+                lang.text("BILAN PARTIEL", "PARTIAL REPORT")
             } else {
-                d.name
+                d.text(lang).name
             },
             14.,
             if d.id == 0 || d.partial { WARM } else { MUTED },
             BOLD,
         );
+        let d = d.text(lang);
         self.fit(x, 104., w, &d.overview.headline, 28., INK);
         self.text(x, 134., &d.when, 14., MUTED, REG);
         self.card([x, 164., w, 383.]);
@@ -510,27 +692,48 @@ impl Canvas {
         );
         self.para(x + 76., 202., w - 108., &v.lead, 16., INK);
         self.rule(x + 26., 260., w - 52.);
-        self.text(x + 27., 296., "Où se situe le problème ?", 17., INK, BOLD);
+        self.text(
+            x + 27.,
+            296.,
+            lang.text("Où se situe le problème ?", "Where is the problem?"),
+            17.,
+            INK,
+            BOLD,
+        );
         self.para(x + 27., 323., w - 54., &v.location, 15., TEXT);
-        self.text(x + 27., 402., "Que faire maintenant ?", 17., INK, BOLD);
+        self.text(
+            x + 27.,
+            402.,
+            lang.text("Que faire maintenant ?", "What can I do next?"),
+            17.,
+            INK,
+            BOLD,
+        );
         self.para(x + 27., 429., w - 54., &v.action, 15., TEXT);
         self.rect([x + 1., 487., w - 2., 59.], 14., FAINT);
         self.fit(x + 27., 522., w - 54., &d.extra, 14., TEXT);
         if s.exporting {
-            self.text(x, 607., "Création du PDF…", 16., TEAL, BOLD)
+            self.text(
+                x,
+                607.,
+                lang.text("Création du PDF…", "Creating PDF…"),
+                16.,
+                TEAL,
+                BOLD,
+            )
         } else {
             self.control(
                 [x, 575., 216., 49.],
                 Pdf(true),
                 Icon::Down,
-                "Résumé PDF · 1 page",
+                lang.text("Résumé PDF · 1 page", "Summary PDF · 1 page"),
                 true,
             );
             self.control(
                 [x + 230., 575., 235., 49.],
                 Pdf(false),
                 Icon::File,
-                "Rapport PDF · 4 pages",
+                lang.text("Rapport PDF · 4 pages", "Full PDF · 4 pages"),
                 false,
             );
         }
@@ -538,28 +741,30 @@ impl Canvas {
             [x + w - 163., 575., 163., 49.],
             Folder,
             Icon::Folder,
-            "Dossier PDF",
+            lang.text("Dossier PDF", "PDF folder"),
             false,
         );
         self.text(
             x,
             655.,
-            "Le PDF est enregistré sur votre ordinateur puis ouvert dans votre lecteur habituel.",
+            lang.text("Le PDF est enregistré sur votre ordinateur puis ouvert dans votre lecteur habituel.", "NetDoctor saves the PDF on your computer and opens it in your default viewer."),
             13.,
             MUTED,
             REG,
         );
     }
 
-    fn live(&mut self, l: &Live, x: f32, w: f32) {
+    fn live(&mut self, l: &Live, x: f32, w: f32, lang: Language) {
         let (name, timing, amount) = if let Job::Monitor { duration, interval } = l.job {
             let elapsed = l.start.elapsed().as_secs().min(duration);
             let left = duration - elapsed;
             (
-                "Surveillance en cours",
-                format!(
+                lang.text("Surveillance en cours", "Monitoring in progress"),
+                localized!(
+                    lang,
                     "Un contrôle toutes les {interval} s    ·    Temps \
                      restant {:02} h {:02} min {:02} s",
+                    "Every {interval} s    ·    Time left {:02} h {:02} min {:02} s",
                     left / 3600,
                     left / 60 % 60,
                     left % 60
@@ -568,11 +773,18 @@ impl Canvas {
             )
         } else {
             (
-                "Diagnostic en cours",
+                lang.text("Diagnostic en cours", "Running diagnostics"),
                 if l.done == 0 {
-                    "Premier contrôle en cours…".into()
+                    lang.text("Premier contrôle en cours…", "Running the first check…")
+                        .into()
                 } else {
-                    format!("{} contrôles terminés sur {}", l.done, l.total)
+                    localized!(
+                        lang,
+                        "{} contrôles terminés sur {}",
+                        "{} of {} checks complete",
+                        l.done,
+                        l.total
+                    )
                 },
                 l.done as f32 / l.total.max(1) as f32,
             )
@@ -580,7 +792,7 @@ impl Canvas {
         self.heading(
             x,
             if l.stopping {
-                "Enregistrement…"
+                lang.text("Enregistrement…", "Saving…")
             } else {
                 name
             },
@@ -593,9 +805,9 @@ impl Canvas {
             x + 26.,
             194.,
             if l.job == Job::Dns {
-                "Recherche d’adresses"
+                lang.text("Recherche d’adresses", "Address lookup")
             } else {
-                "Temps de réponse"
+                lang.text("Temps de réponse", "Response time")
             },
             18.,
             INK,
@@ -604,7 +816,13 @@ impl Canvas {
         self.right(
             x + w - 26.,
             194.,
-            &format!("{} relevé{}", l.done, if l.done > 1 { "s" } else { "" }),
+            &localized!(
+                lang,
+                "{} relevé{}",
+                "{} reading{}",
+                l.done,
+                if l.done == 1 { "" } else { "s" }
+            ),
             14.,
             MUTED,
             REG,
@@ -620,19 +838,19 @@ impl Canvas {
             self.text(
                 left + 18.,
                 238.,
-                ["Box", "Cloudflare", "Google"][i],
+                [lang.text("Box", "Router"), "Cloudflare", "Google"][i],
                 14.,
                 TEXT,
                 REG,
             );
             let val = match data[i] {
                 Reading::Ok(ms) => format!("{ms:.0} ms"),
-                Reading::Failed => "Sans réponse".into(),
+                Reading::Failed => lang.text("Sans réponse", "No response").into(),
                 Reading::Missing => {
                     if l.done == 0 {
-                        "En attente".into()
+                        lang.text("En attente", "Waiting").into()
                     } else {
-                        "Indisponible".into()
+                        lang.text("Indisponible", "Unavailable").into()
                     }
                 }
             };
@@ -693,8 +911,11 @@ impl Canvas {
         self.text(
             x + 26.,
             478.,
-            "Les 60 derniers relevés, du plus ancien au plus récent. \
+            lang.text(
+                "Les 60 derniers relevés, du plus ancien au plus récent. \
              Les absences de réponse créent un espace.",
+                "Latest 60 readings, oldest first. Gaps indicate missing replies.",
+            ),
             13.,
             MUTED,
             REG,
@@ -703,8 +924,11 @@ impl Canvas {
             x,
             556.,
             w - 265.,
-            "Vous pouvez consulter vos rapports pendant le test. \
+            lang.text(
+                "Vous pouvez consulter vos rapports pendant le test. \
              Les relevés terminés sont conservés.",
+                "You can view reports during a test. Completed readings are saved.",
+            ),
             15.,
             TEXT,
         );
@@ -713,7 +937,7 @@ impl Canvas {
                 [x + w - 244., 535., 244., 49.],
                 Stop,
                 Icon::Stop,
-                "Arrêter et enregistrer",
+                lang.text("Arrêter et enregistrer", "Stop and save"),
                 false,
             )
         }

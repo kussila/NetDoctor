@@ -1,28 +1,45 @@
-NetDoctor 0.3.0 pour Windows x64
+NetDoctor 0.4.0-dev.1  |  Windows x64
+Français  /  English below
 
-Extrayez le dossier complet et ouvrez NetDoctor.exe. La version 0.3.0 est
-distribuée sans signature numérique. Conservez les protections de Windows.
+Extrayez le ZIP et ouvrez NetDoctor.exe. Cette version de développement
+est distribuée sans signature numérique. Gardez les protections Windows
+activées.
 
-Premier essai
+Choisissez Français ou English dans la barre de gauche. NetDoctor garde
+votre choix au prochain démarrage.
 
-Cliquez sur « Voir un exemple » pour lire un bilan fictif hors ligne.
-Pour vérifier votre connexion, cliquez sur « Lancer le diagnostic ».
-Si vous voulez seulement vérifier la liaison avec la box, choisissez
-« Box seule » avant de démarrer.
+Pour découvrir le bilan hors ligne, cliquez sur « Voir un exemple ».
+Pour tester votre connexion, cliquez sur « Lancer le diagnostic ».
+« Box seule » vérifie uniquement la liaison entre le PC et la box.
 
-Coupures intermittentes
+Pour des coupures intermittentes, ouvrez « Surveillance ». Essayez
+30 minutes avec un relevé toutes les 10 secondes. Vous pouvez réduire
+la fenêtre. Gardez le PC éveillé. « Arrêter et enregistrer » termine
+le test et conserve les relevés terminés.
 
-Dans « Surveillance », choisissez une durée et un intervalle. Pour essayer,
-commencez par 30 minutes avec un relevé toutes les 10 secondes. Vous pouvez
-réduire la fenêtre. Gardez le PC éveillé. Pour terminer plus tôt, cliquez
-sur « Arrêter et enregistrer ».
+Dans « Mes rapports », choisissez un test et exportez le résumé PDF
+(1 page) ou le rapport complet (4 pages). Pour une autre langue,
+changez de langue puis exportez à nouveau. « Dossier PDF » ouvre vos
+exports. Le fichier exemple.pdf contient un bilan fictif en français.
 
-Rapports
+English
 
-Ouvrez « Mes rapports » et choisissez le test d’après sa date et son heure.
-Le résumé PDF tient sur une page. Le rapport complet en contient quatre.
-« Dossier PDF » ouvre le dossier où les documents sont enregistrés.
+Extract the ZIP and open NetDoctor.exe. This development build is
+unsigned. Keep Windows security protections enabled.
 
-L’historique de la version 0.2.x reste disponible sur le même compte Windows.
-Le dossier de données par défaut est %LOCALAPPDATA%\NetDoctor.
-La version en ligne de commande se trouve dans le sous-dossier console.
+Select English in the left sidebar. NetDoctor remembers your choice.
+
+Select View example for an offline sample or Run diagnostics to test
+your connection. Choose Router only to check the local connection.
+
+For intermittent drops, open Monitoring. Try 30 minutes with a check
+every 10 seconds. You can minimize the window. Keep your PC awake.
+Select Stop and save to finish early and keep completed readings.
+
+In My reports, select a test and export the Summary PDF (1 page)
+or Full PDF (4 pages). To switch languages, choose the other language
+and export again. Select PDF folder to find your files. The included
+example.pdf shows a sample report in English.
+
+Données locales / Local data     %LOCALAPPDATA%\NetDoctor
+Console / Command line           console\netdoctor.exe

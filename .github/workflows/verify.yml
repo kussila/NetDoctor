@@ -33,10 +33,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\target\release\netdoctor.exe demo --pdf --out test.pdf --sha256
+          .\target\release\netdoctor.exe --lang fr demo --pdf --out test.pdf --sha256
           if ($LASTEXITCODE -ne 0) { throw "Échec de la démo" }
           if ((Get-Item test.pdf).Length -lt 1000) { throw "PDF incomplet" }
           if ((Get-FileHash test.pdf).Hash -ne (Get-Content test.pdf.sha256).Split(' ')[0]) { throw "Empreinte invalide" }
+          .\target\release\netdoctor.exe --lang en demo --pdf --out test-en.pdf
+          if ($LASTEXITCODE -ne 0 -or (Get-Item test-en.pdf).Length -lt 1000) { throw "Échec du PDF anglais" }
           Get-FileHash .\target\release\netdoctor.exe
       - name: Paquet de test
         if: runner.os == 'Windows'
@@ -51,5 +53,6 @@ jobs:
             THIRD_PARTY_NOTICES.txt
             test.pdf
             test.pdf.sha256
+            test-en.pdf
           retention-days: 7
           if-no-files-found: error

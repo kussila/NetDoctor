@@ -8,7 +8,11 @@ mod paint;
 mod tests;
 mod view;
 use model::*;
-use netdoctor::engine::{self, Job};
+use netdoctor::{
+    engine::{self, Job},
+    language::Language,
+    localized,
+};
 use paint::{Canvas, hit};
 use std::{
     num::NonZeroU32,
@@ -106,29 +110,55 @@ impl Work {
         }
     }
 
-    fn execute(self, dir: &Path, send: impl Fn(Event)) -> Event {
+    fn execute(self, dir: &Path, lang: Language, send: impl Fn(Event)) -> Event {
         match self {
             Self::Refresh => history(dir).unwrap_or_else(|_| {
                 Event::Note(
-                    "Impossible de lire l’historique. Vérifiez le dossier de données.".into(),
+                    lang.text(
+                        "Impossible de lire l’historique. Vérifiez le dossier de données.",
+                        "Could not read the history. Check the data folder.",
+                    )
+                    .into(),
                 )
             }),
             Self::Read(id) => load(dir, id)
                 .map(|s| Event::Read(Box::new(Detail::new(&s))))
                 .unwrap_or_else(|_| {
                     Event::ReadFailed(
-                        "Test indisponible. Rouvrez Mes rapports pour actualiser la liste.".into(),
+                        lang.text(
+                            "Test indisponible. Rouvrez Mes rapports pour actualiser la liste.",
+                            "Test unavailable. Reopen My reports to refresh the list.",
+                        )
+                        .into(),
                     )
                 }),
-            Self::Measure(job, stop) => measure(dir, job, stop, send)
-                .unwrap_or_else(|err| Event::Failed(format!("Test interrompu. {err}"))),
-            Self::Export(id, summary) => {
-                let msg = match export(dir, id, summary) {
-                    Ok(path) if open(&path) => "PDF enregistré dans le dossier des rapports.",
-                    Ok(_) => "PDF enregistré. Cliquez sur « Dossier PDF » pour le retrouver.",
-                    Err(_) => {
-                        "Création du PDF impossible. Vérifiez l’espace disponible et l’accès au dossier."
+            Self::Measure(job, stop) => measure(dir, job, stop, send).unwrap_or_else(|err| {
+                Event::Failed(if lang == Language::En {
+                    let message = err.to_string();
+                    let detail = lang.label(&message);
+                    if message.starts_with("Configuration invalide") {
+                        "Test stopped. Check your config.toml settings.".into()
+                    } else {
+                        format!("Test stopped. {detail}")
                     }
+                } else {
+                    format!("Test interrompu. {err}")
+                })
+            }),
+            Self::Export(id, summary) => {
+                let msg = match export(dir, id, summary, lang) {
+                    Ok(path) if open(&path) => lang.text(
+                        "PDF enregistré dans le dossier des rapports.",
+                        "PDF saved in the reports folder.",
+                    ),
+                    Ok(_) => lang.text(
+                        "PDF enregistré. Cliquez sur « Dossier PDF » pour le retrouver.",
+                        "PDF saved. Click PDF folder to find it.",
+                    ),
+                    Err(_) => lang.text(
+                        "Création du PDF impossible. Vérifiez l’espace disponible et l’accès au dossier.",
+                        "Could not create the PDF. Check free disk space and folder permissions.",
+                    ),
                 };
                 Event::Exported(msg.into())
             }
@@ -137,7 +167,12 @@ impl Work {
                 if std::fs::create_dir_all(&path).is_ok() && open(&path) {
                     Event::Note(String::new())
                 } else {
-                    Event::Note(format!("Ouvrez le dossier {}", path.display()))
+                    Event::Note(localized!(
+                        lang,
+                        "Ouvrez le dossier {}",
+                        "Open the folder {}",
+                        path.display()
+                    ))
                 }
             }
         }
@@ -155,6 +190,7 @@ impl Controller {
         let s = &mut self.state;
         s.note = None;
         match key {
+            SetLanguage(language) => s.language = language,
             Go(page) => {
                 s.go(page);
                 if page == Screen::History {
@@ -234,17 +270,27 @@ struct App {
 impl App {
     fn spawn(&mut self, work: Work) {
         let tx = self.proxy.clone();
+        let lang = self.ctrl.state.language;
         let dir = self.root.clone();
-        let fail = work.fail("Impossible de lancer la tâche. Réessayez.".into());
+        let fail = work.fail(
+            lang.text(
+                "Impossible de lancer la tâche. Réessayez.",
+                "Could not start the task. Try again.",
+            )
+            .into(),
+        );
         if std::thread::Builder::new()
             .name("NetDoctor".into())
             .spawn(move || {
                 let fallback = work.fail(
-                    "Opération interrompue. Les relevés déjà enregistrés restent disponibles."
-                        .into(),
+                    lang.text(
+                        "Opération interrompue. Les relevés déjà enregistrés restent disponibles.",
+                        "The task stopped. Your saved readings are still available.",
+                    )
+                    .into(),
                 );
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work.execute(&dir, |v| {
+                    work.execute(&dir, lang, |v| {
                         let _ = tx.send_event(v);
                     })
                 }))
@@ -272,6 +318,17 @@ impl App {
         }
         if let Some(task) = self.ctrl.act(key) {
             self.spawn(task);
+        }
+        if let Action::SetLanguage(lang) = key
+            && lang.save(&self.root).is_err()
+        {
+            self.ctrl.state.notify(
+                lang.text(
+                    "Impossible de mémoriser la langue sur ce PC.",
+                    "Could not save your language preference on this PC.",
+                )
+                .into(),
+            );
         }
         if let Some(c) = self.canvas.as_mut() {
             c.focus = None;
@@ -371,6 +428,7 @@ impl App {
     }
 
     fn draw(&mut self) -> Result<(), String> {
+        let lang = self.ctrl.state.language;
         let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else {
             return Ok(());
         };
@@ -389,7 +447,7 @@ impl App {
         let c = self
             .canvas
             .as_mut()
-            .ok_or("Taille de fenêtre indisponible")?;
+            .ok_or(lang.text("Taille de fenêtre indisponible", "Window size unavailable"))?;
         c.render(&self.ctrl.state);
         let mut buffer = surface.buffer_mut().map_err(|e| e.to_string())?;
         for (dst, src) in buffer.iter_mut().zip(c.px.data().as_chunks::<4>().0) {
@@ -414,10 +472,15 @@ impl App {
 
 impl ApplicationHandler<Event> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
+        let lang = self.ctrl.state.language;
         if self.window.is_none()
             && let Err(e) = self.start_window(el)
         {
-            show_error(&format!("Ouverture de la fenêtre impossible. {e}"));
+            show_error(&localized!(
+                lang,
+                "Ouverture de la fenêtre impossible. {e}",
+                "Could not open the window. {e}"
+            ));
             el.exit();
         }
     }
@@ -443,6 +506,7 @@ impl ApplicationHandler<Event> for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        let lang = self.ctrl.state.language;
         match e {
             WindowEvent::CloseRequested => {
                 self.act(Action::Stop);
@@ -451,7 +515,11 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.draw() {
-                    show_error(&format!("Affichage impossible. {e}"));
+                    show_error(&localized!(
+                        lang,
+                        "Affichage impossible. {e}",
+                        "Could not display the window. {e}"
+                    ));
                     el.exit()
                 }
             }
@@ -527,17 +595,20 @@ impl ApplicationHandler<Event> for App {
     }
 }
 
-fn run() -> anyhow::Result<()> {
+fn run(root: PathBuf, lang: Language) -> anyhow::Result<()> {
     let el = EventLoop::<Event>::with_user_event().build()?;
     let mut app = App {
         window: None,
         surface: None,
         canvas: None,
         ctrl: Controller {
-            state: State::default(),
+            state: State {
+                language: lang,
+                ..State::default()
+            },
             cancel: None,
         },
-        root: engine::data_root()?,
+        root,
         proxy: el.create_proxy(),
         position: None,
         shift: false,
@@ -550,7 +621,16 @@ fn run() -> anyhow::Result<()> {
 }
 
 fn main() {
-    if let Err(e) = run() {
-        show_error(&format!("Impossible d’ouvrir NetDoctor. {e}"));
+    let Ok(root) = engine::data_root() else {
+        show_error("Dossier de données introuvable. / Data folder not found.");
+        return;
+    };
+    let lang = Language::load(&root);
+    if let Err(e) = run(root, lang) {
+        show_error(&localized!(
+            lang,
+            "Impossible d’ouvrir NetDoctor. {e}",
+            "Could not open NetDoctor. {e}"
+        ));
     }
 }

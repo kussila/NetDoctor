@@ -1,7 +1,7 @@
 1 ICON "assets/netdoctor.ico"
 1 VERSIONINFO
-FILEVERSION 0,3,0,0
-PRODUCTVERSION 0,3,0,0
+FILEVERSION 0,4,0,0
+PRODUCTVERSION 0,4,0,0
 FILETYPE 1
 BEGIN
   BLOCK "StringFileInfo"
@@ -9,10 +9,10 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "NetDoctor"
-      VALUE "FileVersion", "0.3.0"
+      VALUE "FileVersion", "0.4.0-dev.1"
       VALUE "OriginalFilename", "NetDoctor.exe"
       VALUE "ProductName", "NetDoctor"
-      VALUE "ProductVersion", "0.3.0"
+      VALUE "ProductVersion", "0.4.0-dev.1"
     END
   END
   BLOCK "VarFileInfo"

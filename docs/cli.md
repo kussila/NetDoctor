@@ -1,6 +1,10 @@
 # Ligne de commande
 
+[English](cli.en.md) · [Retour à NetDoctor](../README.md)
+
 Dans PowerShell, placez-vous dans le dossier `console` du ZIP Windows ou dans `target\release` après compilation. Sans argument, `.\netdoctor.exe` ouvre le menu interactif.
+
+La console reprend la langue choisie dans la fenêtre. Ajoutez `--lang fr` ou `--lang en` pour changer la langue de la commande en cours et de son PDF. Le choix mémorisé reste inchangé. Les valeurs brutes des sessions en CSV et JSON conservent leurs libellés d’origine.
 
 ## Faire un test
 

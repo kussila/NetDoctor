@@ -144,3 +144,60 @@ async fn windows_echo_loopback() {
     let test = echo(std::net::Ipv4Addr::LOCALHOST, None, 2000, "loopback").await;
     assert_eq!(test.outcome, Outcome::Ok, "{test:?}");
 }
+
+#[test]
+fn console_uses_desktop_language_unless_overridden() {
+    let d = Workspace::new();
+    fs::write(d.0.join("language.txt"), "en\n").unwrap();
+    assert!(d.ok(&["--help"]).contains("Connection diagnostics"));
+    let output = d.ok(&["demo", "--out", "example.pdf"]);
+    assert!(output.contains("SIMULATED DATA"));
+    let data = fs::read(d.0.join("example.pdf")).unwrap();
+    let pdf = String::from_utf8_lossy(&data);
+    assert!(pdf.contains("/Lang (en)") && pdf.contains("Technical results"));
+    assert!(
+        d.ok(&["demo", "--lang=fr", "--out", "exemple.pdf"])
+            .contains("FICTIVES")
+    );
+    assert!(d.ok(&["--help"]).contains("Connection diagnostics"));
+    let error = d.run(&["monitor", "--interval", "1s"]);
+    assert!(!error.status.success());
+    assert!(String::from_utf8_lossy(&error.stderr).contains("between 10 and 86400 seconds"));
+    assert!(!d.0.join("history.sqlite3").exists());
+}
+
+#[test]
+fn translating_a_previous_session_preserves_the_readings() {
+    let d = Workspace::new();
+    populate(&d.0);
+    let export = |lang: &str| {
+        let name = format!("{lang}.json");
+        d.ok(&[
+            "--lang",
+            lang,
+            "report",
+            "--session",
+            "1",
+            "--json",
+            "--out",
+            &name,
+        ]);
+        let bytes = fs::read(d.0.join(name)).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+    };
+    let fr = export("fr");
+    let en = export("en");
+    assert_eq!(fr["session"], en["session"]);
+    assert_eq!(fr["analysis"]["groups"], en["analysis"]["groups"]);
+    assert_eq!(fr["summary"]["periods"], en["summary"]["periods"]);
+    assert_eq!(fr["summary"]["periods"].as_array().unwrap().len(), 3);
+    assert_eq!(fr["summary"]["local"], en["summary"]["local"]);
+    assert_eq!(fr["summary"]["remote"], en["summary"]["remote"]);
+    assert_ne!(fr["summary"]["headline"], en["summary"]["headline"]);
+    assert!(
+        en["summary"]["share"]
+            .as_str()
+            .unwrap()
+            .contains("check my line")
+    );
+}

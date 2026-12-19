@@ -37,8 +37,10 @@ jobs:
           Copy-Item target/release/netdoctor.exe portable/console
           Copy-Item LICENSE,docs/DEMARRAGE.txt portable
           Copy-Item THIRD_PARTY_NOTICES.txt,assets/OFL.txt portable/licences
-          .\portable\console\netdoctor.exe demo --out portable/exemple.pdf
-          if ($LASTEXITCODE -ne 0) { throw "Échec de la démonstration" }
+          .\portable\console\netdoctor.exe --lang fr demo --out portable/exemple.pdf
+          if ($LASTEXITCODE -ne 0) { throw "Échec de la démonstration en français" }
+          .\portable\console\netdoctor.exe --lang en demo --out portable/example.pdf
+          if ($LASTEXITCODE -ne 0) { throw "Échec de la démonstration en anglais" }
           $name = "NetDoctor-$env:GITHUB_REF_NAME-windows-x64.zip"
           $hash = (Get-FileHash portable/NetDoctor.exe).Hash.ToLowerInvariant()
           "$hash  NetDoctor.exe" | Set-Content -Encoding ascii portable/NetDoctor.exe.sha256

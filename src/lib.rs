@@ -2,6 +2,7 @@
 pub mod analysis;
 pub mod demo;
 pub mod engine;
+pub mod language;
 pub mod model;
 pub mod platform;
 pub mod probes;

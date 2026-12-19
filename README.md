@@ -1,33 +1,52 @@
 # NetDoctor
 
-NetDoctor surveille la connexion entre un PC Windows, sa box et Internet. En cas de coupure, le rapport indique quand elle a été observée et si la box répondait encore à ce moment-là.
+**Français** · [English](README.en.md)
 
-[Exemple de rapport PDF](docs/exemple.pdf) · [Mesures et limites](docs/mesures.md) · [English](docs/en.md)
+Quand Internet coupe, est-ce que votre box répond encore ? NetDoctor teste la connexion entre votre PC, votre box et Internet. Le rapport indique **à quelle heure le problème est apparu**, où il se situe probablement et quoi vérifier ensuite.
 
-![Écran de diagnostic de NetDoctor](docs/accueil.png)
+[Voir un exemple de rapport](docs/exemple.pdf) · [Versions Windows x64](https://github.com/kussila/NetDoctor/releases) · [Comprendre les mesures](docs/mesures.md)
 
-## Utilisation
+![Accueil de NetDoctor avec les quatre modes de diagnostic et le choix de la langue](docs/accueil.png)
 
-Dans **Releases**, récupérez le ZIP Windows x64 de la version 0.3.0. Extrayez-le et ouvrez `NetDoctor.exe`. L’application est portable. **Voir un exemple** permet de l’essayer hors ligne, avec des données fictives.
+## Premier essai
 
-- **Diagnostic** vérifie la connexion immédiatement. Choisissez **Box seule** pour tester uniquement la liaison locale.
-- **Surveillance** enregistre un relevé toutes les 10, 30 ou 60 secondes. Vous pouvez réduire la fenêtre. Si vous la fermez, la surveillance s’arrête.
-- **Mes rapports** donne accès aux anciens tests et aux PDF. Le résumé tient sur une page. Le rapport complet ajoute les mesures détaillées.
+1. Téléchargez le ZIP qui se termine par `windows-x64.zip` dans [Releases](https://github.com/kussila/NetDoctor/releases). Extrayez tout le dossier et ouvrez `NetDoctor.exe`. L’application fonctionne sans installation.
+2. Dans la barre de gauche, choisissez **Français** ou **English**. NetDoctor mémorise votre choix sur ce PC.
+3. Cliquez sur **Voir un exemple** pour lire un bilan fictif hors ligne, ou sur **Lancer le diagnostic** pour tester votre connexion.
 
-NetDoctor mesure les délais de réponse et les interruptions. Il ne mesure pas le débit en Mbit/s. Les tests Internet utilisent Cloudflare et Google. Un échec sur l’un des deux services ne suffit pas à conclure à une coupure.
+Le choix de langue est disponible à partir de la version de développement `0.4.0-dev.1`. La version `0.3.0` s’ouvre uniquement en français.
 
-Les données restent dans `%LOCALAPPDATA%\NetDoctor`. Les rapports ne sont jamais envoyés automatiquement.
+## Quel test choisir ?
 
-## Compilation
+| Votre problème | Par où commencer |
+| --- | --- |
+| Internet vient de couper | Dans **Diagnostic**, lancez le test **Rapide** pour vérifier la box et Internet. |
+| Vous soupçonnez le Wi-Fi | Choisissez **Box seule**. Si possible, comparez avec un essai par câble Ethernet. |
+| La connexion ralentit ou coupe par moments | Dans **Surveillance**, commencez par 30 minutes avec un relevé toutes les 10 secondes. Gardez le PC éveillé. Vous pouvez réduire la fenêtre. La fermer arrête la surveillance. |
+| Certains sites mettent du temps à s’ouvrir | Choisissez **Noms des sites** pour comparer les réponses DNS. |
 
-Sous Windows x64, installez [Rust stable](https://rustup.rs/) avec les outils C++ MSVC et le SDK Windows.
+## Lire et partager le rapport
+
+Dans **Mes rapports**, ouvrez un test par sa date. Le **résumé PDF** tient sur une page. Il indique les incidents observés, les vérifications à faire et, si nécessaire, un message à transmettre à votre opérateur. Le **rapport complet** ajoute le journal, les graphiques et les résultats techniques sur trois pages.
+
+Pour obtenir le même bilan en anglais, sélectionnez **English** et exportez à nouveau le PDF. Cela fonctionne aussi avec les anciens tests. Les PDF déjà créés restent inchangés.
+
+## Mesures et confidentialité
+
+NetDoctor mesure les temps de réponse et repère les interruptions et les ralentissements. Le débit en Mbit/s reste à mesurer séparément. Les tests Internet utilisent Cloudflare et Google. Un seul service inaccessible ne suffit pas à conclure à une coupure. [Comment interpréter les résultats](docs/mesures.md)
+
+L’historique et les préférences restent sur votre PC dans `%LOCALAPPDATA%\NetDoctor`. Les services testés voient l’adresse IP de votre connexion. Vous décidez à qui envoyer un rapport.
+
+## Compiler sous Windows x64
+
+Installez [Rust stable](https://rustup.rs/), les outils de compilation C++ MSVC et le SDK Windows. Dans PowerShell, depuis la racine du dépôt, exécutez les commandes suivantes.
 
 ```powershell
 cargo build --release --locked
 .\target\release\netdoctor-gui.exe
 ```
 
-Après compilation, le second exécutable, `netdoctor.exe`, est la [version en ligne de commande](docs/cli.md). Les deux interfaces partagent le même historique.
+La [version en ligne de commande](docs/cli.md) partage le même historique. Pour créer un exemple en anglais, lancez `.\target\release\netdoctor.exe --lang en demo --out example.pdf`.
 
 ## Projet
 
