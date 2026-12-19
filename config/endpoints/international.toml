@@ -1,0 +1,3 @@
+# Un service anycast n'est pas une référence géographique.
+version = 1
+targets = []

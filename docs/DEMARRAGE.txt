@@ -1,0 +1,28 @@
+NetDoctor 0.3.0 pour Windows x64
+
+Extrayez le dossier complet et ouvrez NetDoctor.exe. La version 0.3.0 est
+distribuée sans signature numérique. Conservez les protections de Windows.
+
+Premier essai
+
+Cliquez sur « Voir un exemple » pour lire un bilan fictif hors ligne.
+Pour vérifier votre connexion, cliquez sur « Lancer le diagnostic ».
+Si vous voulez seulement vérifier la liaison avec la box, choisissez
+« Box seule » avant de démarrer.
+
+Coupures intermittentes
+
+Dans « Surveillance », choisissez une durée et un intervalle. Pour essayer,
+commencez par 30 minutes avec un relevé toutes les 10 secondes. Vous pouvez
+réduire la fenêtre. Gardez le PC éveillé. Pour terminer plus tôt, cliquez
+sur « Arrêter et enregistrer ».
+
+Rapports
+
+Ouvrez « Mes rapports » et choisissez le test d’après sa date et son heure.
+Le résumé PDF tient sur une page. Le rapport complet en contient quatre.
+« Dossier PDF » ouvre le dossier où les documents sont enregistrés.
+
+L’historique de la version 0.2.x reste disponible sur le même compte Windows.
+Le dossier de données par défaut est %LOCALAPPDATA%\NetDoctor.
+La version en ligne de commande se trouve dans le sous-dossier console.

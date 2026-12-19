@@ -1,0 +1,12 @@
+# Valeurs modifiables dans le dossier de données de l'utilisateur.
+version = 1
+timeout_ms = 2000
+interval_s = 30
+slow_ms = 150
+slow_dns_ms = 350
+jitter_ms = 30
+# Zéro désactive la purge automatique des sessions terminées.
+retention_days = 0
+# Exemple : "Algérie Télécom" et "Fibre 300 Mb/s". Ne pas entrer de n° client.
+operator = ""
+plan = ""

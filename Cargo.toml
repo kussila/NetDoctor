@@ -1,0 +1,60 @@
+[package]
+name = "netdoctor"
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+description = "Local network diagnostics and technical reports for Internet users in Algeria"
+publish = false
+default-run = "netdoctor-gui"
+
+[[bin]]
+name = "netdoctor"
+path = "src/main.rs"
+
+[[bin]]
+name = "netdoctor-gui"
+path = "src/desktop/main.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+csv = "1.3"
+encoding_rs = "0.8"
+hickory-proto = { version = "0.24", default-features = false }
+pdf-writer = "0.12"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen"] }
+tiny-skia = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+toml = "0.8"
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Console",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+strip = "symbols"
+opt-level = "s"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[build-dependencies]
+embed-resource = "3"
